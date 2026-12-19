@@ -151,24 +151,18 @@ public final class KeyPreviewChoreographer {
         keyPreviewView.setPreviewBackground(hasPopupKeys, keyPreviewPosition);
         final int bgCol = colors.get(ColorType.KEY_BACKGROUND);
         final boolean isDarkPreview = ColorUtils.calculateLuminance(bgCol) < 0.5;
-        final int topGlass = isDarkPreview
-                ? ColorUtils.blendARGB(bgCol, android.graphics.Color.WHITE, 0.22f)
+        final int previewFill = isDarkPreview
+                ? ColorUtils.blendARGB(bgCol, android.graphics.Color.WHITE, 0.10f)
                 : 0xFFFFFFFF;
-        final int bottomGlass = isDarkPreview
-                ? ColorUtils.blendARGB(bgCol, android.graphics.Color.WHITE, 0.08f)
-                : 0xFFF4F4F1;
-        final GradientDrawable pillBg = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{topGlass, bottomGlass}
-        );
+        final GradientDrawable pillBg = (keyPreviewView.getBackground() instanceof GradientDrawable)
+                ? (GradientDrawable) keyPreviewView.getBackground()
+                : new GradientDrawable();
         pillBg.setShape(GradientDrawable.RECTANGLE);
-        pillBg.setCornerRadius(18f * density);
-        pillBg.setStroke(
-                Math.max(1, Math.round(1.1f * density)),
-                isDarkPreview ? 0x55F2F2F0 : 0x26080808
-        );
+        pillBg.setCornerRadius(8f * density);
+        pillBg.setColor(previewFill);
+        pillBg.setStroke(0, android.graphics.Color.TRANSPARENT);
         keyPreviewView.setBackground(pillBg);
-        keyPreviewView.setElevation(12f * density);
+        keyPreviewView.setElevation(6f * density);
         keyPreviewView.setPreviewVisual(key, iconsSet, drawParams);
 
         mParams.setDeterministicGeometry(

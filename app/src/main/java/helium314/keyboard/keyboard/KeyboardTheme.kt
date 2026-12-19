@@ -155,36 +155,38 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                 THEME_TAL_DARK -> DefaultColors(
                     themeStyle,
                     hasBorders,
-                    "#7EE3EA".toColorInt(), // T.A.L. Ice focal accent (13.4:1 on #080808, <=5% surface)
-                    "#111113".toColorInt(), // Refractive obsidian Liquid Glass deck
-                    "#343437".toColorInt(), // Elevated frosted glass alpha & space keycaps
-                    "#212124".toColorInt(), // Quiet smoked glass modifier keycaps (Shift, Delete, ?123)
-                    "#343437".toColorInt(), // Spacebar matched to frosted glass alpha surface
-                    "#F2F2F0".toColorInt(), // Precision White crisp optical glyph text
-                    "#8C8C8C".toColorInt(), // Technical Gray calm corner hints
+                    "#0D6C74".toColorInt(), // Calm T.A.L. Deep Teal Enter key (5.5:1 with #F2F2F0)
+                    "#161618".toColorInt(), // Matte neutral dark keyboard deck
+                    "#3B3B3E".toColorInt(), // Clean matte graphite alpha & space keycaps
+                    "#262629".toColorInt(), // Quieter charcoal modifier keycaps
+                    "#3B3B3E".toColorInt(), // Spacebar matched to alpha surface
+                    "#F2F2F0".toColorInt(), // Precision White glyph text
+                    "#8C8C8C".toColorInt(), // Technical Gray quiet corner hints
+                    gesture = "#7EE3EA".toColorInt(),
                     keyboardBackground = backgroundImage
                 )
                 THEME_TASK_EMERALD -> DefaultColors(
                     themeStyle,
                     hasBorders,
-                    "#A3F0D6".toColorInt(), // Mint accent matching emerald OLED reference
+                    "#084D3D".toColorInt(), // Deep emerald action key
                     "#000000".toColorInt(), // Pure OLED black canvas
                     "#2B3135".toColorInt(), // Neutral slate-gray alpha, emoji & space caps
-                    "#084D3D".toColorInt(), // Deep emerald functional & circular action containers
+                    "#084D3D".toColorInt(), // Deep emerald functional containers
                     "#2B3135".toColorInt(), // Spacebar surface
                     "#F2F2F0".toColorInt(), // Crisp white primary glyphs
                     "#A9B2B7".toColorInt(), // Legible top-right symbol & digit hints
+                    gesture = "#A3F0D6".toColorInt(),
                     keyboardBackground = backgroundImage
                 )
                 THEME_TAL_LIGHT -> DefaultColors(
                     themeStyle,
                     hasBorders,
-                    "#0D6C74".toColorInt(), // T.A.L. Deep Teal focal accent (5.5:1 on #F2F2F0)
-                    "#E5E5E2".toColorInt(), // Frosted warm Precision mist deck
-                    "#FFFFFF".toColorInt(), // Pure white frosted glass alpha & space keycaps
-                    "#D0D0CC".toColorInt(), // Quiet silver-mist smoked modifier keycaps
-                    "#FFFFFF".toColorInt(), // Spacebar matched to frosted white glass
-                    "#080808".toColorInt(), // Absolute Black crisp optical glyph text
+                    "#0D6C74".toColorInt(), // Calm T.A.L. Deep Teal Enter key (5.5:1 with #F2F2F0)
+                    "#D6D6D3".toColorInt(), // Clean neutral light-gray keyboard deck
+                    "#FFFFFF".toColorInt(), // Pure matte white alpha & space keycaps
+                    "#BDBDB9".toColorInt(), // Quiet silver-gray modifier keycaps
+                    "#FFFFFF".toColorInt(), // Spacebar matched to white alpha keys
+                    "#080808".toColorInt(), // Absolute Black glyph text
                     "#6B6B6B".toColorInt(), // Technical Gray light corner hints
                     keyboardBackground = backgroundImage
                 )

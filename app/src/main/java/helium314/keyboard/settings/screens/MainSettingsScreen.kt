@@ -356,7 +356,7 @@ fun MainSettingsScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "v${BuildConfig.VERSION_NAME} · 100% Offline · ${telemetry.adaptedKeyCount}/26 teclas",
+                                            text = "v${BuildConfig.VERSION_NAME} · Offline",
                                             fontFamily = TalInter,
                                             fontSize = 12.sp,
                                             lineHeight = 16.sp,
@@ -419,7 +419,7 @@ fun MainSettingsScreen(
                                                 ) {
                                                     if (testInput.isEmpty()) {
                                                         Text(
-                                                            text = "Digite aqui para testar o teclado e o aprendizado na 1ª correção...",
+                                                            text = "Digite algo para testar...",
                                                             fontFamily = TalInter,
                                                             fontSize = 12.sp,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -483,7 +483,7 @@ fun MainSettingsScreen(
                             HigInsetGroupedSection(header = "Escrita") {
                                 HigNavigationRow(
                                     title = "Correção de texto",
-                                    subtitle = "Autocorreção e aprendizado imediato",
+                                    subtitle = "Autocorreção e palavras novas",
                                     iconRes = R.drawable.ic_settings_correction,
                                     onClick = onClickTextCorrection
                                 )
@@ -502,14 +502,14 @@ fun MainSettingsScreen(
                                 )
                             }
 
-                            // 4. Group 3: Inteligência adaptativa (clean aligned toggles)
+                            // 4. Group 3: Aprendizado
                             HigInsetGroupedSection(
-                                header = "Inteligência adaptativa",
-                                footer = "Palavras revertidas com Backspace (como nomes próprios e gírias) são aprendidas já na 1ª vez."
+                                header = "Aprendizado",
+                                footer = "Palavras desfeitas com Backspace são aprendidas na hora."
                             ) {
                                 HigToggleRow(
                                     title = "Aprendizado por tecla",
-                                    subtitle = "Adapta cada letra ao ângulo do seu polegar",
+                                    subtitle = "Ajusta o toque de cada tecla ao seu uso",
                                     checked = telemetry.adaptiveEnabled,
                                     onCheckedChange = { enabled ->
                                         TaskHitboxBridge.setAdaptiveThumbEnabled(context, enabled)
@@ -518,8 +518,8 @@ fun MainSettingsScreen(
                                 )
                                 HigInsetDivider(hasLeadingIcon = false)
                                 HigToggleRow(
-                                    title = "Multilíngue PT-BR + EN-US",
-                                    subtitle = "Prevê e corrige os dois idiomas simultaneamente",
+                                    title = "Português + Inglês",
+                                    subtitle = "Sugestões nos dois idiomas ao mesmo tempo",
                                     checked = bilingualPtEnPref,
                                     onCheckedChange = { enabled ->
                                         bilingualPtEnPref = enabled
@@ -535,40 +535,40 @@ fun MainSettingsScreen(
                             val themes = remember {
                                 listOf(
                                     MiniThemeSpec(
-                                        title = "Liquid Dark",
-                                        subtitle = "Vidro · Ice",
+                                        title = "Escuro",
+                                        subtitle = "Grafite",
                                         key = KeyboardTheme.THEME_TAL_DARK,
-                                        canvas = Color(0xFF111113),
-                                        keyCap = Color(0xFF343437),
-                                        funcCap = Color(0xFF212124),
-                                        actionCap = Color(0xFF7EE3EA)
+                                        canvas = Color(0xFF161618),
+                                        keyCap = Color(0xFF3B3B3E),
+                                        funcCap = Color(0xFF262629),
+                                        actionCap = Color(0xFF0D6C74)
                                     ),
                                     MiniThemeSpec(
-                                        title = "Liquid Light",
-                                        subtitle = "Vidro · Teal",
+                                        title = "Claro",
+                                        subtitle = "Branco",
                                         key = KeyboardTheme.THEME_TAL_LIGHT,
-                                        canvas = Color(0xFFE5E5E2),
+                                        canvas = Color(0xFFD6D6D3),
                                         keyCap = Color(0xFFFFFFFF),
-                                        funcCap = Color(0xFFD0D0CC),
+                                        funcCap = Color(0xFFBDBDB9),
                                         actionCap = Color(0xFF0D6C74)
                                     ),
                                     MiniThemeSpec(
                                         title = "Esmeralda",
-                                        subtitle = "OLED · Verde",
+                                        subtitle = "Preto · Verde",
                                         key = KeyboardTheme.THEME_TASK_EMERALD,
                                         canvas = Color(0xFF000000),
                                         keyCap = Color(0xFF2B3135),
                                         funcCap = Color(0xFF084D3D),
-                                        actionCap = Color(0xFFA3F0D6)
+                                        actionCap = Color(0xFF084D3D)
                                     ),
                                     MiniThemeSpec(
-                                        title = "Dinâmico",
-                                        subtitle = "Cores do sistema",
+                                        title = "Sistema",
+                                        subtitle = "Automático",
                                         key = KeyboardTheme.THEME_DYNAMIC,
                                         canvas = Color(0xFF141414),
                                         keyCap = Color(0xFF2D2D2D),
                                         funcCap = Color(0xFF1D1D1D),
-                                        actionCap = Color(0xFF7EE3EA)
+                                        actionCap = Color(0xFF0D6C74)
                                     )
                                 )
                             }
@@ -651,7 +651,7 @@ fun MainSettingsScreen(
                                 HigInsetDivider(hasLeadingIcon = false)
                                 HigToggleRow(
                                     title = "Dicas de números e símbolos",
-                                    subtitle = "1–0 e símbolos no canto superior das letras",
+                                    subtitle = "Números e símbolos nos cantos das teclas",
                                     checked = showHintsPref,
                                     onCheckedChange = { enabled ->
                                         showHintsPref = enabled
@@ -663,7 +663,7 @@ fun MainSettingsScreen(
                                 HigInsetDivider(hasLeadingIcon = false)
                                 HigToggleRow(
                                     title = "Vírgula e ponto na base",
-                                    subtitle = "Teclas dedicadas com proteção anti-toque acidental",
+                                    subtitle = "Ao lado da barra de espaço",
                                     checked = showBottomPunctuationPref,
                                     onCheckedChange = { enabled ->
                                         showBottomPunctuationPref = enabled
@@ -674,8 +674,8 @@ fun MainSettingsScreen(
                                 )
                                 HigInsetDivider(hasLeadingIcon = false)
                                 HigToggleRow(
-                                    title = "Balão de ampliação ao tocar",
-                                    subtitle = "Popup com mola criticamente amortecida",
+                                    title = "Balão ao tocar",
+                                    subtitle = "Amplia a letra ao pressionar",
                                     checked = popupOnPref,
                                     onCheckedChange = { enabled ->
                                         popupOnPref = enabled

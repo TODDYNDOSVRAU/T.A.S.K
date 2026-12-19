@@ -172,48 +172,26 @@ fun HigLiquidGlassCapsule(
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val glassFill = if (isDark) {
-        Brush.verticalGradient(
-            listOf(
-                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f),
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-            )
-        )
+    val surfaceFill = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f)
     } else {
-        Brush.verticalGradient(
-            listOf(
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f)
-            )
-        )
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
     }
-    val specularRim = if (isDark) {
-        Brush.verticalGradient(
-            listOf(
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f),
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-            )
-        )
+    val subtleEdge = if (isDark) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.95f),
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-            )
-        )
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
     }
 
     Surface(
-        color = Color.Transparent,
+        color = surfaceFill,
         shape = shape,
-        shadowElevation = if (isDark) 14.dp else 10.dp,
+        border = BorderStroke(0.5.dp, subtleEdge),
+        shadowElevation = if (isDark) 8.dp else 6.dp,
         modifier = modifier
     ) {
         Box(
-            modifier = Modifier
-                .clip(shape)
-                .background(glassFill)
-                .border(width = 1.dp, brush = specularRim, shape = shape),
+            modifier = Modifier.clip(shape),
             content = content
         )
     }
@@ -256,8 +234,8 @@ fun HigFloatingTabDock(
             .background(
                 Brush.verticalGradient(
                     0f to Color.Transparent,
-                    0.35f to bg.copy(alpha = 0.72f),
-                    1f to bg.copy(alpha = 0.96f)
+                    0.28f to bg.copy(alpha = 0.84f),
+                    1f to bg
                 )
             )
             .navigationBarsPadding()
@@ -395,8 +373,8 @@ fun HigFloatingTabDock(
                                 .fillMaxHeight()
                                 .clip(CircleShape)
                                 .background(
-                                    if (isDark) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    if (isDark) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
                                 )
                         )
 

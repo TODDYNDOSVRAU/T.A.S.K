@@ -89,7 +89,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         moreSuggestionsContainer = inflater.inflate(R.layout.more_suggestions, null)
 
         val colors = Settings.getValues().mColors
-        // Transparent strip seamlessly inherits the 24 dp rounded Liquid Glass deck of main_keyboard_frame
+        val isDarkDeck = ColorUtils.calculateLuminance(colors.get(ColorType.MAIN_BACKGROUND)) < 0.5
         setBackgroundColor(Color.TRANSPARENT)
         repeat(SuggestedWords.MAX_SUGGESTIONS) {
             val word = TextView(context, null, R.attr.suggestionWordStyle)
@@ -100,11 +100,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             wordViews.add(word)
             val divider = inflater.inflate(R.layout.suggestion_divider, null)
             if (divider is ImageView) {
-                // HIG capsule chips replace legacy vertical pipe dividers
-                val spacer = GradientDrawable()
-                spacer.setSize(6.dpToPx(resources), 1.dpToPx(resources))
-                spacer.setColor(Color.TRANSPARENT)
-                divider.setImageDrawable(spacer)
+                // Clean native ultra-faint short vertical hairline between candidates
+                val hairline = GradientDrawable()
+                hairline.setSize(1.dpToPx(resources).coerceAtLeast(1), 18.dpToPx(resources))
+                hairline.setColor(if (isDarkDeck) 0x22FFFFFF else 0x20000000)
+                divider.setImageDrawable(hairline)
             }
             dividerViews.add(divider)
             val info = TextView(context, null, R.attr.suggestionWordStyle)
@@ -142,9 +142,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val toolbarHeight = min(toolbarExpandKey.layoutParams.height, resources.getDimension(R.dimen.config_suggestions_strip_height).toInt())
         toolbarExpandKey.layoutParams.height = toolbarHeight
         toolbarExpandKey.layoutParams.width = toolbarHeight // we want it square
-        val isDarkDeck = ColorUtils.calculateLuminance(colors.get(ColorType.MAIN_BACKGROUND)) < 0.5
-        toolbarExpandKey.background = createLiquidGlassToolbarDisc(isDarkDeck)
-        toolbarExpandKey.setColorFilter(colors.get(ColorType.KEY_TEXT))
+        toolbarExpandKey.setBackgroundColor(Color.TRANSPARENT)
+        toolbarExpandKey.setColorFilter(ColorUtils.setAlphaComponent(colors.get(ColorType.KEY_TEXT), 205))
 
         // background indicator for pinned keys
         val color = colors.get(ColorType.TOOL_BAR_KEY_ENABLED_BACKGROUND) or -0x1000000 // ignore alpha (in Java this is more readable 0xFF000000)
@@ -271,65 +270,27 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         updateKeys()
     }
 
-    private fun createLiquidGlassToolbarDisc(isDark: Boolean): Drawable {
-        val density = resources.displayMetrics.density
-        val disc = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            if (isDark) intArrayOf(0x28F2F2F0, 0x16F2F2F0) else intArrayOf(0xD8FFFFFF.toInt(), 0xA8FFFFFF.toInt())
-        ).apply {
-            shape = GradientDrawable.OVAL
-            setStroke(
-                (0.75f * density).toInt().coerceAtLeast(1),
-                if (isDark) 0x2AF2F2F0 else 0x22080808
-            )
-        }
-        val inset = (6f * density).toInt()
-        return android.graphics.drawable.InsetDrawable(disc, inset, inset, inset, inset)
-    }
-
     private fun applyHigCandidatePillHighlight(suggestions: SuggestedWords) {
         val colors = Settings.getValues().mColors
         val deckBg = colors.get(ColorType.MAIN_BACKGROUND)
         val isDarkStrip = ColorUtils.calculateLuminance(deckBg) < 0.5
-        val accent = colors.get(ColorType.ACTION_KEY_BACKGROUND)
         val density = resources.displayMetrics.density
-        val padV = (3f * density).toInt()
+        val padV = (5f * density).toInt()
         val padH = (6f * density).toInt()
         val highlightIndex = if (suggestions.willAutoCorrect) SuggestedWords.INDEX_OF_AUTO_CORRECTION else -1
         for (i in wordViews.indices) {
             val tv = wordViews[i]
             val tagIdx = tv.tag as? Int
             val hasText = !tv.text.isNullOrEmpty()
-            if (hasText && tagIdx != null) {
-                val isPrimary = highlightIndex >= 0 && tagIdx == highlightIndex
-                val pill = if (isPrimary) {
-                    GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        if (isDarkStrip) intArrayOf(0x36F2F2F0, 0x22F2F2F0)
-                        else intArrayOf(0xFAFFFFFF.toInt(), 0xE2FFFFFF.toInt())
-                    ).apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = 19f * density
-                        setStroke(
-                            (1.0f * density).toInt().coerceAtLeast(1),
-                            ColorUtils.setAlphaComponent(accent, if (isDarkStrip) 168 else 140)
-                        )
-                    }
-                } else {
-                    GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        if (isDarkStrip) intArrayOf(0x1BF2F2F0, 0x10F2F2F0)
-                        else intArrayOf(0x98FFFFFF.toInt(), 0x6EFFFFFF.toInt())
-                    ).apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = 19f * density
-                        setStroke(
-                            (0.75f * density).toInt().coerceAtLeast(1),
-                            if (isDarkStrip) 0x1CF2F2F0 else 0x18080808
-                        )
-                    }
+            val isPrimary = hasText && tagIdx != null && highlightIndex >= 0 && tagIdx == highlightIndex
+            if (isPrimary) {
+                // Clean native borderless highlight only on the active auto-correct suggestion
+                val highlight = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 8f * density
+                    setColor(if (isDarkStrip) 0x1AFFFFFF else 0x12000000)
                 }
-                tv.background = android.graphics.drawable.InsetDrawable(pill, padH / 2, padV, padH / 2, padV)
+                tv.background = android.graphics.drawable.InsetDrawable(highlight, padH, padV, padH, padV)
             } else {
                 tv.setBackgroundColor(Color.TRANSPARENT)
             }
@@ -628,14 +589,12 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         view.setOnClickListener(this)
         view.setOnLongClickListener(this)
         (view.layoutParams as LinearLayout.LayoutParams).weight = 1f
-        val isDarkDeck = ColorUtils.calculateLuminance(colors.get(ColorType.MAIN_BACKGROUND)) < 0.5
         if (view.tag == ToolbarKey.VOICE) {
-            view.setColorFilter(colors.get(ColorType.KEY_TEXT))
-            view.background = createLiquidGlassToolbarDisc(isDarkDeck)
+            view.setColorFilter(ColorUtils.setAlphaComponent(colors.get(ColorType.KEY_TEXT), 205))
         } else {
             colors.setColor(view, ColorType.TOOL_BAR_KEY)
-            view.setBackgroundColor(Color.TRANSPARENT)
         }
+        view.setBackgroundColor(Color.TRANSPARENT)
     }
 
     companion object {
