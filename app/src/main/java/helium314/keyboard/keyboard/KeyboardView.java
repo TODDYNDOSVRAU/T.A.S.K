@@ -117,6 +117,8 @@ public class KeyboardView extends View {
     @NonNull
     private final Paint mKeyCapPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     @NonNull
+    private final Paint mKeyRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    @NonNull
     private final RectF mKeyCapRect = new RectF();
     private boolean mIsDarkBackground = true;
     private int mCachedShiftIconColor = Color.TRANSPARENT;
@@ -137,6 +139,8 @@ public class KeyboardView extends View {
         mColors = Settings.getValues().mColors;
         mDensity = context.getResources().getDisplayMetrics().density;
         mDp1 = Math.max(1f, mDensity);
+        mKeyRimPaint.setStyle(Paint.Style.STROKE);
+        mKeyRimPaint.setStrokeWidth(Math.max(1f, 0.65f * mDensity));
         mIsTaskRoundedMainKey = computeIsTaskRoundedMainKeyView();
 
         final TypedArray keyboardViewAttr = context.obtainStyledAttributes(attrs,
@@ -504,27 +508,59 @@ public class KeyboardView extends View {
                 capColor = mColors.get(ColorType.KEY_BACKGROUND);
             }
             mKeyCapPaint.setStyle(Paint.Style.FILL);
+            final float lip = Math.max(1f, 1.15f * density);
+            final float rimInset = 0.5f * mKeyRimPaint.getStrokeWidth();
             if (mIsDarkBackground) {
-                final int finalColor = (key.isPressed() && !capsLocked)
-                        ? ColorUtils.blendARGB(capColor, Color.WHITE, 0.12f)
-                        : capColor;
-                mKeyCapPaint.setColor(finalColor);
-                mKeyCapRect.set(0f, 0f, keyWidth, keyHeight);
-                canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+                if (!key.isPressed()) {
+                    // Subtle physical contact shadow lip + elevated cap + hairline specular rim
+                    mKeyCapPaint.setColor(0x5A000000);
+                    mKeyCapRect.set(0f, lip, keyWidth, keyHeight);
+                    canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+
+                    mKeyCapPaint.setColor(capColor);
+                    mKeyCapRect.set(0f, 0f, keyWidth, Math.max(dp1, keyHeight - lip));
+                    canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+
+                    mKeyRimPaint.setColor(capsLocked ? 0x30080808 : 0x1AF2F2F0);
+                    mKeyCapRect.inset(rimInset, rimInset);
+                    canvas.drawRoundRect(mKeyCapRect, Math.max(0f, radius - rimInset), Math.max(0f, radius - rimInset), mKeyRimPaint);
+                } else {
+                    final int finalColor = capsLocked
+                            ? capColor
+                            : ColorUtils.blendARGB(capColor, Color.WHITE, 0.14f);
+                    mKeyCapPaint.setColor(finalColor);
+                    mKeyCapRect.set(0f, lip * 0.65f, keyWidth, keyHeight);
+                    canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+                }
             } else if (!key.isPressed()) {
-                mKeyCapPaint.setColor(0x24000000);
-                mKeyCapRect.set(0f, dp1, keyWidth, keyHeight);
+                mKeyCapPaint.setColor(0x2C000000);
+                mKeyCapRect.set(0f, lip, keyWidth, keyHeight);
                 canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+
                 mKeyCapPaint.setColor(capColor);
-                mKeyCapRect.set(0f, 0f, keyWidth, Math.max(dp1, keyHeight - dp1));
+                mKeyCapRect.set(0f, 0f, keyWidth, Math.max(dp1, keyHeight - lip));
                 canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+
+                mKeyRimPaint.setColor(0x14080808);
+                mKeyCapRect.inset(rimInset, rimInset);
+                canvas.drawRoundRect(mKeyCapRect, Math.max(0f, radius - rimInset), Math.max(0f, radius - rimInset), mKeyRimPaint);
             } else {
                 final int pressedColor = capsLocked
                         ? capColor
                         : ColorUtils.blendARGB(capColor, Color.BLACK, 0.08f);
                 mKeyCapPaint.setColor(pressedColor);
-                mKeyCapRect.set(0f, dp1, keyWidth, keyHeight);
+                mKeyCapRect.set(0f, lip * 0.65f, keyWidth, keyHeight);
                 canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+            }
+            // Crisp Caps Lock bottom bar indicator inside active Shift keycap
+            if (capsLocked) {
+                final float barW = Math.min(keyWidth * 0.34f, 16f * density);
+                final float barH = Math.max(2f, 2f * density);
+                final float cx = keyWidth * 0.5f;
+                final float cy = keyHeight - 6f * density;
+                mKeyCapPaint.setColor(mIsDarkBackground ? 0xFF080808 : 0xFFF2F2F0);
+                mKeyCapRect.set(cx - barW * 0.5f, cy - barH * 0.5f, cx + barW * 0.5f, cy + barH * 0.5f);
+                canvas.drawRoundRect(mKeyCapRect, barH * 0.5f, barH * 0.5f, mKeyCapPaint);
             }
             return;
         }

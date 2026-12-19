@@ -28,9 +28,11 @@ fun <T: Any> ListPreference(
     val selected = items.firstOrNull { it.second == getPrefOfType(prefs, setting.key, default) }
     Preference(
         name = setting.title,
-        description = selected?.first,
-        onClick = { showDialog = true }
-    )
+        onClick = { showDialog = true },
+        showChevron = true
+    ) {
+        selected?.first?.let { Text(it) }
+    }
     if (showDialog) {
         ListPickerDialog(
             onDismissRequest = { showDialog = false },

@@ -44,8 +44,10 @@ fun <T: Number> SliderPreference(
         name = name,
         onClick = { showDialog = true },
         modifier = modifier,
-        description = description(initialValue)
-    )
+        showChevron = true
+    ) {
+        androidx.compose.material3.Text(description(initialValue))
+    }
     if (showDialog)
         SliderDialog(
             onDismissRequest = { showDialog = false },

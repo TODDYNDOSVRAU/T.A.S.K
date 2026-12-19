@@ -27,27 +27,45 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.remember
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import helium314.keyboard.latin.R
+import helium314.keyboard.settings.HigDisclosureChevron
+import helium314.keyboard.settings.HigTokens
 import helium314.keyboard.settings.IconOrImage
+import helium314.keyboard.settings.higPressFeedback
+import helium314.keyboard.latin.utils.TalInter
+import helium314.keyboard.latin.utils.TalJetBrainsMono
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.latin.utils.previewDark
 
-// partially taken from StreetComplete / SCEE
+// HIG Inset-Grouped Settings Row & Section Header primitives
 
 @Composable
 fun PreferenceCategory(
     title: String,
     modifier: Modifier = Modifier,
 ) {
-    Column {
-        HorizontalDivider()
-        Text(
-            text = title,
-            modifier = modifier.padding(top = 12.dp, start = 16.dp, end = 8.dp, bottom = 8.dp),
-            color = MaterialTheme.colorScheme.secondary,
-            style = MaterialTheme.typography.titleSmall
-        )
-    }
+    Text(
+        text = title.uppercase(),
+        modifier = modifier
+            .padding(top = 18.dp, start = 16.dp, end = 16.dp, bottom = 6.dp)
+            .semantics { heading() },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontFamily = TalJetBrainsMono,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    )
 }
 
 @Composable
@@ -57,21 +75,37 @@ fun Preference(
     modifier: Modifier = Modifier,
     description: String? = null,
     @DrawableRes icon: Int? = null,
+    showChevron: Boolean = false,
     value: @Composable (RowScope.() -> Unit)? = null,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick() }
-            .heightIn(min = 44.dp)
+            .heightIn(min = HigTokens.RowMinHeight)
+            .higPressFeedback(interactionSource, pressedScale = 0.985f)
+            .clickable(interactionSource = interactionSource, indication = null) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
             .padding(vertical = 10.dp, horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null)
-            IconOrImage(icon, name, 32)
+            IconOrImage(icon, name, 28)
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = name, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = name,
+                fontFamily = TalInter,
+                fontWeight = FontWeight.Medium,
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
             if (description != null) {
                 CompositionLocalProvider(
                     LocalTextStyle provides MaterialTheme.typography.bodyMedium,
@@ -79,6 +113,8 @@ fun Preference(
                 ) {
                     Text(
                         text = description,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
@@ -86,7 +122,7 @@ fun Preference(
         }
         if (value != null) {
             CompositionLocalProvider(
-                LocalTextStyle provides LocalTextStyle.current.copy(
+                LocalTextStyle provides MaterialTheme.typography.labelMedium.copy(
                     textAlign = TextAlign.End,
                     hyphens = Hyphens.Auto
                 ),
@@ -94,12 +130,16 @@ fun Preference(
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(
-                        space = 8.dp,
+                        space = 6.dp,
                         alignment = Alignment.End
                     ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) { value() }
             }
+        }
+        if (showChevron) {
+            Spacer(Modifier.width(2.dp))
+            HigDisclosureChevron()
         }
     }
 }

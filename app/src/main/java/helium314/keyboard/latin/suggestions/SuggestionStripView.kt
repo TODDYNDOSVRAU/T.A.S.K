@@ -90,6 +90,17 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
         val colors = Settings.getValues().mColors
         colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+        val isDarkStrip = ColorUtils.calculateLuminance(colors.get(ColorType.STRIP_BACKGROUND)) < 0.5
+        // HIG crisp 0.5 dp top hairline border separating keyboard candidate bar from host app
+        val topHairline = View(context).apply {
+            setBackgroundColor(if (isDarkStrip) 0x2AF2F2F0.toInt() else 0x20080808.toInt())
+        }
+        addView(
+            topHairline,
+            LayoutParams(LayoutParams.MATCH_PARENT, (0.75f * resources.displayMetrics.density).toInt().coerceAtLeast(1)).apply {
+                addRule(ALIGN_PARENT_TOP)
+            }
+        )
         repeat(SuggestedWords.MAX_SUGGESTIONS) {
             val word = TextView(context, null, R.attr.suggestionWordStyle)
             word.contentDescription = resources.getString(R.string.spoken_empty_suggestion)
@@ -99,10 +110,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             wordViews.add(word)
             val divider = inflater.inflate(R.layout.suggestion_divider, null)
             if (divider is ImageView) {
-                val isDarkStrip = ColorUtils.calculateLuminance(colors.get(ColorType.STRIP_BACKGROUND)) < 0.5
                 val line = GradientDrawable()
                 line.setSize(1.dpToPx(resources), 18.dpToPx(resources))
-                line.setColor(if (isDarkStrip) 0x38F2F2F0.toInt() else 0x26080808.toInt())
+                line.setColor(if (isDarkStrip) 0x30F2F2F0.toInt() else 0x22080808.toInt())
                 divider.setImageDrawable(line)
             }
             dividerViews.add(divider)
@@ -264,8 +274,31 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         startIndexOfMoreSuggestions = layoutHelper.layoutAndReturnStartIndexOfMoreSuggestions(
             context, suggestedWords, suggestionsStrip, this
         )
+        applyHigCandidatePillHighlight(suggestions)
         isExternalSuggestionVisible = false
         updateKeys()
+    }
+
+    private fun applyHigCandidatePillHighlight(suggestions: SuggestedWords) {
+        val colors = Settings.getValues().mColors
+        val stripBg = colors.get(ColorType.STRIP_BACKGROUND)
+        val isDarkStrip = ColorUtils.calculateLuminance(stripBg) < 0.5
+        val density = resources.displayMetrics.density
+        val highlightIndex = if (suggestions.willAutoCorrect) SuggestedWords.INDEX_OF_AUTO_CORRECTION else -1
+        for (i in wordViews.indices) {
+            val tv = wordViews[i]
+            val tagIdx = tv.tag as? Int
+            if (highlightIndex >= 0 && tagIdx == highlightIndex && !tv.text.isNullOrEmpty()) {
+                val pill = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 8f * density
+                    setColor(if (isDarkStrip) 0x20F2F2F0.toInt() else 0x14080808.toInt())
+                }
+                tv.background = pill
+            } else {
+                colors.setBackground(tv, ColorType.STRIP_BACKGROUND)
+            }
+        }
     }
 
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {

@@ -13,6 +13,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
+import android.graphics.drawable.GradientDrawable;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -22,6 +23,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
@@ -452,11 +454,22 @@ public final class EmojiPalettesView extends LinearLayout
             if (Settings.getValues().isSecondaryStripVisible()) {
                 View old = mTabStrip.findViewWithTag(oldCategory);
                 View current = mTabStrip.findViewWithTag(category);
+                final int stripBg = mColors.get(ColorType.STRIP_BACKGROUND);
+                final boolean isDarkStrip = ColorUtils.calculateLuminance(stripBg) < 0.5;
+                final float density = getResources().getDisplayMetrics().density;
 
-                if (old instanceof ImageView)
-                    Settings.getValues().mColors.setColor((ImageView) old, ColorType.EMOJI_CATEGORY);
-                if (current instanceof ImageView)
-                    Settings.getValues().mColors.setColor((ImageView) current, ColorType.EMOJI_CATEGORY_SELECTED);
+                if (old instanceof ImageView oldImg) {
+                    Settings.getValues().mColors.setColor(oldImg, ColorType.EMOJI_CATEGORY);
+                    mColors.setBackground(oldImg, ColorType.STRIP_BACKGROUND);
+                }
+                if (current instanceof ImageView curImg) {
+                    Settings.getValues().mColors.setColor(curImg, ColorType.EMOJI_CATEGORY_SELECTED);
+                    final GradientDrawable pill = new GradientDrawable();
+                    pill.setShape(GradientDrawable.RECTANGLE);
+                    pill.setCornerRadius(8f * density);
+                    pill.setColor(isDarkStrip ? 0x22F2F2F0 : 0x16080808);
+                    curImg.setBackground(pill);
+                }
             }
         }
     }

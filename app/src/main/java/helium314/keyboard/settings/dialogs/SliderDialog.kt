@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.dialogs
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +13,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.latin.utils.previewDark
+import helium314.keyboard.settings.HigSliderControl
 
 @Composable
 fun SliderDialog(
@@ -34,6 +30,14 @@ fun SliderDialog(
     positionString: (@Composable (Float) -> String) = { it.toString() },
 ) {
     var sliderPosition by remember { mutableFloatStateOf(initialValue) }
+    val stepAmount = remember(range, intermediateSteps) {
+        val span = (range.endInclusive - range.start).coerceAtLeast(0.01f)
+        if (intermediateSteps != null && intermediateSteps > 0) {
+            span / (intermediateSteps + 1)
+        } else {
+            span / 20f
+        }
+    }
 
     ThreeButtonAlertDialog(
         onDismissRequest = onDismissRequest,
@@ -43,28 +47,21 @@ fun SliderDialog(
         modifier = modifier,
         title = title,
         content = {
-            CompositionLocalProvider(
-                LocalTextStyle provides MaterialTheme.typography.bodyLarge
-            ) {
-                Column {
-                    if (intermediateSteps == null)
-                        Slider(
-                            value = sliderPosition,
-                            onValueChange = { sliderPosition = it },
-                            onValueChangeFinished = { onValueChanged(sliderPosition) },
-                            valueRange = range,
-                        )
-                    else
-                        Slider(
-                            value = sliderPosition,
-                            onValueChange = { sliderPosition = it },
-                            onValueChangeFinished = { onValueChanged(sliderPosition) },
-                            valueRange = range,
-                            steps = intermediateSteps
-                        )
-                    Text(positionString(sliderPosition))
-                }
-            }
+            HigSliderControl(
+                value = sliderPosition,
+                valueRange = range,
+                valueLabel = positionString(sliderPosition),
+                onValueChange = { sliderPosition = it },
+                onValueChangeFinished = { onValueChanged(sliderPosition) },
+                stepAmount = stepAmount,
+                steps = intermediateSteps ?: 0,
+                onResetDefault = if (showDefault) {
+                    {
+                        onDismissRequest()
+                        onDefault()
+                    }
+                } else null
+            )
         },
     )
 }
@@ -78,7 +75,7 @@ private fun PreviewSliderDialog() {
             onDone = { },
             initialValue = 100f,
             range = 0f..500f,
-            title = { Text("move it") },
+            title = { Text("Ajuste") },
             showDefault = true
         )
     }

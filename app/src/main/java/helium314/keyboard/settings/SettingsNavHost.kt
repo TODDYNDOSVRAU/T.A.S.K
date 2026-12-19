@@ -47,9 +47,9 @@ fun SettingsNavHost(
     val dir = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val target = SettingsDestination.navTarget.collectAsState()
 
-    // duration does not change when system setting changes, but that's rare enough to not care
-    val duration = (250 * getTransitionAnimationScale(LocalContext.current)).toInt()
-    val animation = tween<IntOffset>(durationMillis = duration)
+    // HIG parallax push/pop: incoming travels 100%, outgoing shifts 30% for physical depth
+    val duration = (280 * getTransitionAnimationScale(LocalContext.current)).toInt()
+    val animation = tween<IntOffset>(durationMillis = duration, easing = HigTokens.DecelEase)
 
     fun goBack() {
         if (!navController.popBackStack()) onClickBack()
@@ -59,8 +59,8 @@ fun SettingsNavHost(
         navController = navController,
         startDestination = startDestination ?: SettingsDestination.Settings,
         enterTransition = { slideInHorizontally(initialOffsetX = { +it * dir }, animationSpec = animation) },
-        exitTransition = { slideOutHorizontally(targetOffsetX = { -it * dir }, animationSpec = animation) },
-        popEnterTransition = { slideInHorizontally(initialOffsetX = { -it * dir }, animationSpec = animation) },
+        exitTransition = { slideOutHorizontally(targetOffsetX = { -(it * 0.30f).toInt() * dir }, animationSpec = animation) },
+        popEnterTransition = { slideInHorizontally(initialOffsetX = { -(it * 0.30f).toInt() * dir }, animationSpec = animation) },
         popExitTransition = { slideOutHorizontally(targetOffsetX = { +it * dir }, animationSpec = animation) }
     ) {
         composable(SettingsDestination.Settings) {

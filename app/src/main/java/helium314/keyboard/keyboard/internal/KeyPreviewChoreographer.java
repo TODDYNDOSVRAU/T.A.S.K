@@ -7,9 +7,12 @@
 package helium314.keyboard.keyboard.internal;
 
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Choreographer;
 import android.view.View;
 import android.view.ViewGroup;
+
+import androidx.core.graphics.ColorUtils;
 
 import helium314.keyboard.keyboard.Key;
 import helium314.keyboard.latin.common.ColorType;
@@ -146,7 +149,20 @@ public final class KeyPreviewChoreographer {
             keyPreviewPosition = KeyPreviewView.POSITION_MIDDLE;
         }
         keyPreviewView.setPreviewBackground(hasPopupKeys, keyPreviewPosition);
-        colors.setBackground(keyPreviewView, ColorType.KEY_PREVIEW_BACKGROUND);
+        final int bgCol = colors.get(ColorType.KEY_PREVIEW_BACKGROUND);
+        final boolean isDarkPreview = ColorUtils.calculateLuminance(bgCol) < 0.5;
+        final GradientDrawable pillBg = (keyPreviewView.getBackground() instanceof GradientDrawable)
+                ? (GradientDrawable) keyPreviewView.getBackground()
+                : new GradientDrawable();
+        pillBg.setShape(GradientDrawable.RECTANGLE);
+        pillBg.setCornerRadius(12f * density);
+        pillBg.setColor(bgCol);
+        pillBg.setStroke(
+                Math.max(1, Math.round(0.75f * density)),
+                isDarkPreview ? 0x2AF2F2F0 : 0x22080808
+        );
+        keyPreviewView.setBackground(pillBg);
+        keyPreviewView.setElevation(6f * density);
         keyPreviewView.setPreviewVisual(key, iconsSet, drawParams);
 
         mParams.setDeterministicGeometry(

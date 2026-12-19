@@ -18,6 +18,7 @@ import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.htmlToAnnotated
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.withHtmlLink
+import helium314.keyboard.settings.HigToggle
 import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.SettingsActivity
 import helium314.keyboard.settings.dialogs.InfoDialog
@@ -72,7 +73,7 @@ fun SwitchPreference(
         modifier = modifier,
         description = description
     ) {
-        Switch(
+        HigToggle(
             checked = value,
             onCheckedChange = { switched(it) },
         )
