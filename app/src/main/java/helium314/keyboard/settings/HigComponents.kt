@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -68,9 +70,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -96,33 +100,36 @@ import helium314.keyboard.latin.utils.TalSpaceGrotesk
 import kotlin.math.roundToInt
 
 /**
- * T.A.S.K. v4.0.0 — Unified HIG × T.A.L. v1.2 Fluid Design System.
+ * T.A.S.K. v4.1.0 — Modern Liquid Glass HIG × T.A.L. v1.2 Design System.
  *
- * Implements HIG layout, navigation bars, inset-grouped lists, translucent chrome,
- * capsule toggles, segmented controls, search fields, sliders with accessible steppers,
- * and critically-damped spring physics strictly on T.A.L. v1.2 tokens & 2x Grid.
+ * Implements the cardinal HIG separation of Control vs. Content:
+ * - Content lives on clean, borderless 24 dp concentric Inset Grouped surfaces.
+ * - Navigation & primary controls float on refractive Liquid Glass capsules with specular top rims,
+ *   critically-damped spring physics (zeta = 1.0), and one-handed thumb ergonomics.
  */
 object HigTokens {
-    val ScreenMargin = 24.dp
-    val GroupRadius = 12.dp
-    val InnerRadius = 6.dp
-    val PillRadius = 12.dp
-    val RowMinHeight = 48.dp
-    val RowPadH = 12.dp
+    val ScreenMargin = 20.dp
+    val GroupRadius = 24.dp          // Concentric outer HIG section radius (T.A.L. 2x chain)
+    val InnerRadius = 12.dp          // Concentric inner radius (24 - 12 = 12 dp)
+    val SmallRadius = 6.dp
+    val RowMinHeight = 52.dp
+    val RowPadH = 16.dp
     val RowPadV = 12.dp
     val SectionGap = 24.dp
     val ItemGap = 12.dp
     val SmallGap = 6.dp
-    val IconBadgeSize = 36.dp
-    val IconSize = 24.dp
+    val IconBadgeSize = 32.dp
+    val IconSize = 18.dp
     val Hairline = 0.5.dp
+    val FloatingBarHeight = 60.dp
+    val FloatingBarClearance = 104.dp
 
     val GroupShape = RoundedCornerShape(GroupRadius)
     val InnerShape = RoundedCornerShape(InnerRadius)
-    val PillShape = RoundedCornerShape(PillRadius)
+    val BadgeShape = RoundedCornerShape(8.dp)
+    val PillShape = CircleShape
     val DialogShape = RoundedCornerShape(24.dp)
 
-    // Critically damped springs (zeta = 1.0): zero overshoot, velocity-preserving mid-flight interruption
     val QuickSpring = spring<Float>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 986.96f // T = 0.20s
@@ -138,12 +145,9 @@ object HigTokens {
     val DecelEase = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1.0f)
 }
 
-/**
- * First-frame pointer acknowledgment rendered strictly in graphicsLayer (zero layout churn).
- */
 fun Modifier.higPressFeedback(
     interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.97f
+    pressedScale: Float = 0.965f
 ): Modifier = composed {
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -158,8 +162,321 @@ fun Modifier.higPressFeedback(
 }
 
 /**
+ * Refractive Liquid Glass floating capsule container (strictly on T.A.L. v1.2 palette tokens):
+ * translucent frosted gradient fill + luminous top-to-bottom specular rim + soft elevation.
+ */
+@Composable
+fun HigLiquidGlassCapsule(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = CircleShape,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val glassFill = if (isDark) {
+        Brush.verticalGradient(
+            listOf(
+                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f),
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f)
+            )
+        )
+    }
+    val specularRim = if (isDark) {
+        Brush.verticalGradient(
+            listOf(
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f),
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.95f),
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+            )
+        )
+    }
+
+    Surface(
+        color = Color.Transparent,
+        shape = shape,
+        shadowElevation = if (isDark) 14.dp else 10.dp,
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(shape)
+                .background(glassFill)
+                .border(width = 1.dp, brush = specularRim, shape = shape),
+            content = content
+        )
+    }
+}
+
+data class HigTabItem(
+    val label: String,
+    @DrawableRes val iconRes: Int
+)
+
+/**
+ * Modern HIG Floating Liquid Glass Bottom Tab Bar + Detached Circular Search Island.
+ * Floats above scrolling content with a soft bottom canvas scrim so content peeks underneath.
+ */
+@Composable
+fun HigFloatingTabDock(
+    tabs: List<HigTabItem>,
+    selectedIndex: Int,
+    onSelectTab: (Int) -> Unit,
+    searchActive: Boolean,
+    searchQuery: TextFieldValue,
+    onSearchQueryChange: (TextFieldValue) -> Unit,
+    onToggleSearch: (Boolean) -> Unit,
+    searchFocusRequester: FocusRequester,
+    modifier: Modifier = Modifier
+) {
+    val count = tabs.size.coerceAtLeast(1)
+    val clamped = selectedIndex.coerceIn(0, count - 1)
+    val animatedIndex by animateFloatAsState(
+        targetValue = clamped.toFloat(),
+        animationSpec = HigTokens.StandardSpring,
+        label = "higFloatingTabThumb"
+    )
+    val haptic = LocalHapticFeedback.current
+    val bg = MaterialTheme.colorScheme.background
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.35f to bg.copy(alpha = 0.72f),
+                    1f to bg.copy(alpha = 0.96f)
+                )
+            )
+            .navigationBarsPadding()
+            .padding(horizontal = HigTokens.ScreenMargin, vertical = 12.dp)
+    ) {
+        if (searchActive) {
+            // Morph into full-width bottom Floating Liquid Glass Search Bar under the user's thumb
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HigLiquidGlassCapsule(
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(HigTokens.FloatingBarHeight)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.sym_keyboard_search_rounded),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (searchQuery.text.isEmpty()) {
+                                Text(
+                                    text = "Buscar ajustes...",
+                                    fontFamily = TalInter,
+                                    fontSize = 18.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 18.sp
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = {}),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester)
+                            )
+                        }
+                        if (searchQuery.text.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSearchQueryChange(TextFieldValue())
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close_rounded),
+                                    contentDescription = "Limpar",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Detached Liquid Glass Dismiss Circle
+                val closeInteraction = remember { MutableInteractionSource() }
+                HigLiquidGlassCapsule(
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .size(HigTokens.FloatingBarHeight)
+                        .higPressFeedback(closeInteraction, pressedScale = 0.92f)
+                        .clickable(
+                            interactionSource = closeInteraction,
+                            indication = null,
+                            role = Role.Button
+                        ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleSearch(false)
+                        }
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close_rounded),
+                        contentDescription = "Fechar busca",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(22.dp)
+                    )
+                }
+            }
+        } else {
+            // Standard HIG Liquid Glass Floating Tab Capsule + Detached Circular Search Island
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                HigLiquidGlassCapsule(
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(HigTokens.FloatingBarHeight)
+                ) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(5.dp)
+                    ) {
+                        val segPx = constraints.maxWidth.toFloat() / count
+                        val segDp = maxWidth / count
+                        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+                        // Internal refractive active-tab pill sliding with critically-damped spring
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset((animatedIndex * segPx).roundToInt(), 0) }
+                                .width(segDp)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(
+                                    if (isDark) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                )
+                        )
+
+                        Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            tabs.forEachIndexed { idx, tab ->
+                                val selected = idx == clamped
+                                val itemInteraction = remember { MutableInteractionSource() }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .higPressFeedback(itemInteraction, pressedScale = 0.94f)
+                                        .clickable(
+                                            interactionSource = itemInteraction,
+                                            indication = null,
+                                            role = Role.Tab
+                                        ) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectTab(idx)
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(tab.iconRes),
+                                        contentDescription = tab.label,
+                                        tint = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = tab.label,
+                                        fontFamily = TalInter,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 12.sp,
+                                        lineHeight = 14.sp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Detached HIG Circular Search Island (60x60 dp thumb-reachable glass sphere)
+                val searchInteraction = remember { MutableInteractionSource() }
+                HigLiquidGlassCapsule(
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .size(HigTokens.FloatingBarHeight)
+                        .higPressFeedback(searchInteraction, pressedScale = 0.92f)
+                        .clickable(
+                            interactionSource = searchInteraction,
+                            indication = null,
+                            role = Role.Button
+                        ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleSearch(true)
+                        }
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.sym_keyboard_search_rounded),
+                        contentDescription = "Buscar",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * HIG Translucent Inline Navigation Bar paired with a collapsing Large Navigation Title.
- * Scroll offset drives inline title alpha and bottom hairline chrome strictly in graphicsLayer.
  */
 @Composable
 fun HigNavigationScaffold(
@@ -170,9 +487,10 @@ fun HigNavigationScaffold(
     trailingActions: @Composable RowScope.() -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
     headerExtra: @Composable (ColumnScope.() -> Unit)? = null,
+    floatingBottomOverlay: @Composable (BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val collapseThresholdPx = with(LocalDensity.current) { 44.dp.toPx() }
+    val collapseThresholdPx = with(LocalDensity.current) { 42.dp.toPx() }
     val rawCollapse = if (scrollState == null) 1f else (scrollState.value / collapseThresholdPx).coerceIn(0f, 1f)
     val collapseProgress by animateFloatAsState(
         targetValue = rawCollapse,
@@ -187,91 +505,102 @@ fun HigNavigationScaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {
             if (snackbarHostState != null) {
-                SnackbarHost(hostState = snackbarHostState)
+                Box(modifier = Modifier.padding(bottom = if (floatingBottomOverlay != null) 76.dp else 0.dp)) {
+                    SnackbarHost(hostState = snackbarHostState)
+                }
             }
         },
-        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Translucent HIG top navigation chrome
-            val chromeAlpha = 0.88f + 0.08f * collapseProgress
-            Surface(
-                color = if (collapseProgress > 0.05f) {
-                    MaterialTheme.colorScheme.surface.copy(alpha = chromeAlpha)
-                } else {
-                    MaterialTheme.colorScheme.background
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .padding(horizontal = 12.dp)
+            Column(modifier = Modifier.fillMaxSize()) {
+                val showTopChrome = onClickBack != null || collapseProgress > 0.04f || headerExtra != null
+                if (showTopChrome) {
+                    Surface(
+                        color = if (collapseProgress > 0.05f) {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
+                        } else {
+                            MaterialTheme.colorScheme.background
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (onClickBack != null) {
-                            HigBackButton(
-                                label = backLabel,
-                                onClick = onClickBack,
-                                modifier = Modifier.align(Alignment.CenterStart)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .padding(horizontal = 10.dp)
+                            ) {
+                                if (onClickBack != null) {
+                                    HigBackButton(
+                                        label = backLabel,
+                                        onClick = onClickBack,
+                                        modifier = Modifier.align(Alignment.CenterStart)
+                                    )
+                                }
+
+                                Text(
+                                    text = inlineTitle,
+                                    fontFamily = TalSpaceGrotesk,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    lineHeight = 22.sp,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(horizontal = 72.dp)
+                                        .graphicsLayer { alpha = collapseProgress }
+                                )
+
+                                Row(
+                                    modifier = Modifier.align(Alignment.CenterEnd),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    content = trailingActions
+                                )
+                            }
+
+                            if (headerExtra != null) {
+                                headerExtra()
+                            }
+
+                            HorizontalDivider(
+                                thickness = HigTokens.Hairline,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f * collapseProgress)
                             )
                         }
-
-                        Text(
-                            text = inlineTitle,
-                            fontFamily = TalSpaceGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            lineHeight = 22.sp,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 64.dp)
-                                .graphicsLayer { alpha = collapseProgress }
-                        )
-
-                        Row(
-                            modifier = Modifier.align(Alignment.CenterEnd),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            content = trailingActions
-                        )
                     }
-
-                    if (headerExtra != null) {
-                        headerExtra()
-                    }
-
-                    HorizontalDivider(
-                        thickness = HigTokens.Hairline,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f * collapseProgress)
-                    )
+                } else {
+                    Spacer(Modifier.statusBarsPadding())
                 }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    content = content
+                )
             }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                content = content
-            )
+            if (floatingBottomOverlay != null) {
+                floatingBottomOverlay()
+            }
         }
     }
 }
 
 /**
- * HIG Leading Navigation Back Control (chevron + optional parent title, >= 48 dp touch target).
+ * HIG Leading Navigation Back Pill (Liquid Glass-style circular/capsule back button).
  */
 @Composable
 fun HigBackButton(
@@ -281,11 +610,12 @@ fun HigBackButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
-    Row(
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        shape = CircleShape,
         modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(HigTokens.InnerShape)
-            .higPressFeedback(interactionSource)
+            .heightIn(min = 38.dp)
+            .higPressFeedback(interactionSource, pressedScale = 0.94f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -294,32 +624,35 @@ fun HigBackButton(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
-            .padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_arrow_left),
-            contentDescription = label ?: "Voltar",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(24.dp)
-        )
-        if (!label.isNullOrBlank()) {
-            Text(
-                text = label,
-                fontFamily = TalInter,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Row(
+            modifier = Modifier.padding(start = 6.dp, end = if (label.isNullOrBlank()) 8.dp else 12.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_arrow_left_rounded),
+                contentDescription = label ?: "Voltar",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
             )
+            if (!label.isNullOrBlank()) {
+                Text(
+                    text = label,
+                    fontFamily = TalInter,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
 
 /**
- * HIG Large Title block placed at the top of scrollable content; fades smoothly as it scrolls under chrome.
+ * HIG Large Title block sitting directly on canvas; fades smoothly as it scrolls under top chrome.
  */
 @Composable
 fun HigLargeTitleHeader(
@@ -329,7 +662,7 @@ fun HigLargeTitleHeader(
     trailing: @Composable (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val fadePx = with(LocalDensity.current) { 40.dp.toPx() }
+    val fadePx = with(LocalDensity.current) { 38.dp.toPx() }
     val alphaVal = if (scrollState == null) 1f else (1f - scrollState.value / fadePx).coerceIn(0f, 1f)
     Row(
         modifier = modifier
@@ -371,8 +704,7 @@ fun HigLargeTitleHeader(
 }
 
 /**
- * HIG Inset Grouped Section: calm uppercase header, continuous rounded elevated surface with
- * subtle 0.5 dp hairline edge, and optional explanatory footer.
+ * HIG Concentric 24 dp Inset Grouped Section (borderless flat elevated content layer).
  */
 @Composable
 fun HigInsetGroupedSection(
@@ -384,22 +716,20 @@ fun HigInsetGroupedSection(
     Column(modifier = modifier.fillMaxWidth()) {
         if (!header.isNullOrBlank()) {
             Text(
-                text = header.uppercase(),
-                fontFamily = TalJetBrainsMono,
+                text = header,
+                fontFamily = TalInter,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
-                letterSpacing = 0.04.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                     .semantics { heading() }
             )
         }
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shape = HigTokens.GroupShape,
-            border = BorderStroke(HigTokens.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth(), content = content)
@@ -411,14 +741,14 @@ fun HigInsetGroupedSection(
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
             )
         }
     }
 }
 
 /**
- * HIG Inset Hairline Divider: 0.5 dp separator indented past the leading icon badge when present.
+ * HIG Inset Hairline Divider: 0.5 dp separator indented past the leading icon badge.
  */
 @Composable
 fun HigInsetDivider(
@@ -426,9 +756,9 @@ fun HigInsetDivider(
     modifier: Modifier = Modifier
 ) {
     HorizontalDivider(
-        modifier = modifier.padding(start = if (hasLeadingIcon) 60.dp else 12.dp),
+        modifier = modifier.padding(start = if (hasLeadingIcon) 60.dp else 16.dp),
         thickness = HigTokens.Hairline,
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
     )
 }
 
@@ -438,9 +768,9 @@ fun HigInsetDivider(
 @Composable
 fun HigDisclosureChevron(modifier: Modifier = Modifier) {
     Icon(
-        painter = painterResource(R.drawable.ic_arrow_left),
+        painter = painterResource(R.drawable.ic_arrow_left_rounded),
         contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
         modifier = modifier
             .size(18.dp)
             .rotate(180f)
@@ -448,8 +778,8 @@ fun HigDisclosureChevron(modifier: Modifier = Modifier) {
 }
 
 /**
- * HIG Settings Navigation Row: 36 dp continuous-corner icon badge (24 dp glyph centered),
- * clear title/subtitle hierarchy, optional trailing value readout, and disclosure chevron.
+ * HIG Settings Navigation Row: 32 dp tinted squircle icon badge, clean Inter hierarchy,
+ * trailing value readout, and rounded disclosure chevron.
  */
 @Composable
 fun HigNavigationRow(
@@ -485,8 +815,11 @@ fun HigNavigationRow(
             Box(
                 modifier = Modifier
                     .size(HigTokens.IconBadgeSize)
-                    .clip(HigTokens.InnerShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .clip(HigTokens.BadgeShape)
+                    .background(
+                        if (accentIcon) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -496,7 +829,7 @@ fun HigNavigationRow(
                     modifier = Modifier.size(HigTokens.IconSize)
                 )
             }
-            Spacer(Modifier.width(HigTokens.ItemGap))
+            Spacer(Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -535,14 +868,14 @@ fun HigNavigationRow(
             )
         }
         if (showChevron) {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
             HigDisclosureChevron()
         }
     }
 }
 
 /**
- * HIG Capsule Switch (51x31 dp physical pill inside 48 dp touch target) with critically-damped
+ * HIG Capsule Switch (51x31 dp pill inside 48 dp touch target) with critically-damped
  * spring thumb slide and authentic HIG press-stretch elongation.
  */
 @Composable
@@ -571,10 +904,8 @@ fun HigToggle(
         label = "higToggleSlide"
     )
 
-    val activeTrack = MaterialTheme.colorScheme.primary
-    val inactiveTrack = MaterialTheme.colorScheme.surfaceContainerHighest
-    val trackColor = if (checked) activeTrack else inactiveTrack
-    val thumbColor = if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val trackColor = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
+    val thumbColor = if (checked) MaterialTheme.colorScheme.onPrimary else Color.White
 
     val density = LocalDensity.current
     Box(
@@ -601,29 +932,22 @@ fun HigToggle(
                 .size(width = trackWidth, height = trackHeight)
                 .clip(CircleShape)
                 .background(trackColor)
-                .border(
-                    width = HigTokens.Hairline,
-                    color = if (checked) Color.Transparent else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
-                    shape = CircleShape
-                )
         ) {
             val maxTravelPx = with(density) { (trackWidth - thumbWidth - thumbPadding * 2).toPx().coerceAtLeast(0f) }
             val padPx = with(density) { thumbPadding.toPx() }
-            Box(
+            Surface(
+                color = thumbColor,
+                shape = CircleShape,
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .offset { IntOffset((padPx + maxTravelPx * progress).roundToInt(), 0) }
                     .size(width = thumbWidth, height = thumbDiameter)
-                    .clip(CircleShape)
-                    .background(thumbColor)
-            )
+            ) {}
         }
     }
 }
 
-/**
- * HIG Toggle Row: title + optional subtitle + trailing HigToggle with full-row tap support.
- */
 @Composable
 fun HigToggleRow(
     title: String,
@@ -680,8 +1004,7 @@ fun HigToggleRow(
 }
 
 /**
- * HIG Segmented Control: capsule container, spring-sliding elevated thumb (respecting T.A.L. <= 5%
- * accent budget), and subtle vertical hairline separators between inactive segments.
+ * HIG Full-Capsule Segmented Control with spring-sliding elevated thumb and fading hairlines.
  */
 @Composable
 fun HigSegmentedControl(
@@ -701,24 +1024,22 @@ fun HigSegmentedControl(
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = HigTokens.PillShape,
-        border = BorderStroke(HigTokens.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        shape = CircleShape,
         modifier = modifier.fillMaxWidth()
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(HigTokens.RowMinHeight)
-                .padding(4.dp)
+                .height(44.dp)
+                .padding(3.dp)
         ) {
             val segmentWidthPx = constraints.maxWidth.toFloat() / count
             val segmentWidthDp = maxWidth / count
 
-            // Elevated physical HIG thumb (neutral surface with subtle accent hairline / high-contrast text)
             Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shape = CircleShape,
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .offset { IntOffset((animatedIndex * segmentWidthPx).roundToInt(), 0) }
                     .width(segmentWidthDp)
@@ -746,23 +1067,22 @@ fun HigSegmentedControl(
                     ) {
                         Text(
                             text = label,
-                            fontFamily = TalJetBrainsMono,
+                            fontFamily = TalInter,
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp)
                         )
                     }
-                    // Subtle HIG hairline separator between inactive adjacent segments
                     if (idx < count - 1) {
                         val showSep = idx != clampedIndex && (idx + 1) != clampedIndex
                         Box(
                             modifier = Modifier
                                 .width(HigTokens.Hairline)
-                                .height(18.dp)
-                                .graphicsLayer { alpha = if (showSep) 0.45f else 0f }
+                                .height(16.dp)
+                                .graphicsLayer { alpha = if (showSep) 0.40f else 0f }
                                 .background(MaterialTheme.colorScheme.outline)
                         )
                     }
@@ -773,7 +1093,7 @@ fun HigSegmentedControl(
 }
 
 /**
- * HIG Capsule Search Field with leading search icon, clear button, and animated Cancel button.
+ * HIG Capsule Search Field with clear button and animated Cancel button.
  */
 @Composable
 fun HigSearchField(
@@ -793,8 +1113,7 @@ fun HigSearchField(
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = HigTokens.PillShape,
-            border = BorderStroke(HigTokens.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.40f)),
+            shape = CircleShape,
             modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 44.dp)
@@ -802,12 +1121,12 @@ fun HigSearchField(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.sym_keyboard_search_lxx),
+                    painter = painterResource(R.drawable.sym_keyboard_search_rounded),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
@@ -842,7 +1161,7 @@ fun HigSearchField(
                 if (value.text.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
+                            .size(22.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                             .clickable {
@@ -852,7 +1171,7 @@ fun HigSearchField(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_close),
+                            painter = painterResource(R.drawable.ic_close_rounded),
                             contentDescription = "Limpar",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(14.dp)
@@ -874,19 +1193,19 @@ fun HigSearchField(
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .clip(HigTokens.InnerShape)
+                    .clip(CircleShape)
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onCancel?.invoke()
                     }
-                    .padding(horizontal = 8.dp, vertical = 12.dp)
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
             )
         }
     }
 }
 
 /**
- * HIG Slider with accessible 48 dp steppers (WCAG 2.5.7) and double-tap reset to default.
+ * HIG Slider with accessible 48 dp steppers (WCAG 2.5.7) and double-tap reset.
  */
 @Composable
 fun HigSliderControl(
@@ -1004,7 +1323,6 @@ private fun HigStepperCircle(
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,
             shape = CircleShape,
-            border = BorderStroke(HigTokens.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
             modifier = Modifier
                 .size(36.dp)
                 .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
@@ -1022,9 +1340,6 @@ private fun HigStepperCircle(
     }
 }
 
-/**
- * HIG Primary Filled Capsule Button (48 dp height, high contrast, spring press scale).
- */
 @Composable
 fun HigPrimaryButton(
     text: String,
@@ -1036,9 +1351,9 @@ fun HigPrimaryButton(
     val haptic = LocalHapticFeedback.current
     Surface(
         color = MaterialTheme.colorScheme.primary,
-        shape = HigTokens.PillShape,
+        shape = CircleShape,
         modifier = modifier
-            .height(HigTokens.RowMinHeight)
+            .height(48.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
             .higPressFeedback(interactionSource)
             .clickable(
@@ -1054,7 +1369,7 @@ fun HigPrimaryButton(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -1070,9 +1385,6 @@ fun HigPrimaryButton(
     }
 }
 
-/**
- * HIG Tinted / Secondary Capsule Button (48 dp height, surfaceVariant fill, hairline edge).
- */
 @Composable
 fun HigSecondaryButton(
     text: String,
@@ -1085,10 +1397,9 @@ fun HigSecondaryButton(
     val haptic = LocalHapticFeedback.current
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = HigTokens.PillShape,
-        border = BorderStroke(HigTokens.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        shape = CircleShape,
         modifier = modifier
-            .height(HigTokens.RowMinHeight)
+            .height(48.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
             .higPressFeedback(interactionSource)
             .clickable(
@@ -1104,13 +1415,13 @@ fun HigSecondaryButton(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = text,
                 fontFamily = TalInter,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
                 color = if (destructive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -1120,9 +1431,6 @@ fun HigSecondaryButton(
     }
 }
 
-/**
- * HIG Tabular Metric Row for Engineering diagnostics (zero overlap, JetBrains Mono values).
- */
 @Composable
 fun HigMetricRow(
     label: String,
@@ -1132,7 +1440,7 @@ fun HigMetricRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = HigTokens.RowPadH, vertical = 10.dp)
+            .padding(horizontal = HigTokens.RowPadH, vertical = 12.dp)
             .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -1157,5 +1465,49 @@ fun HigMetricRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/**
+ * HIG 2x2 Dashboard Stat Tile (24 dp concentric card with bold 24 sp JetBrains Mono readout).
+ */
+@Composable
+fun HigMetricTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    accent: Boolean = false
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = HigTokens.GroupShape,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = value,
+                fontFamily = TalJetBrainsMono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                lineHeight = 28.sp,
+                color = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = label,
+                fontFamily = TalInter,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

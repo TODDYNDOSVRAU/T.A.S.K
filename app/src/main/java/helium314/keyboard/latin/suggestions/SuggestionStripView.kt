@@ -110,10 +110,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             wordViews.add(word)
             val divider = inflater.inflate(R.layout.suggestion_divider, null)
             if (divider is ImageView) {
-                val line = GradientDrawable()
-                line.setSize(1.dpToPx(resources), 18.dpToPx(resources))
-                line.setColor(if (isDarkStrip) 0x30F2F2F0.toInt() else 0x22080808.toInt())
-                divider.setImageDrawable(line)
+                // HIG capsule chips replace legacy vertical pipe dividers
+                val spacer = GradientDrawable()
+                spacer.setSize(4.dpToPx(resources), 1.dpToPx(resources))
+                spacer.setColor(Color.TRANSPARENT)
+                divider.setImageDrawable(spacer)
             }
             dividerViews.add(divider)
             val info = TextView(context, null, R.attr.suggestionWordStyle)
@@ -283,18 +284,32 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val colors = Settings.getValues().mColors
         val stripBg = colors.get(ColorType.STRIP_BACKGROUND)
         val isDarkStrip = ColorUtils.calculateLuminance(stripBg) < 0.5
+        val accent = colors.get(ColorType.GESTURE_TRAIL)
         val density = resources.displayMetrics.density
+        val padV = (2f * density).toInt()
+        val padH = (6f * density).toInt()
         val highlightIndex = if (suggestions.willAutoCorrect) SuggestedWords.INDEX_OF_AUTO_CORRECTION else -1
         for (i in wordViews.indices) {
             val tv = wordViews[i]
             val tagIdx = tv.tag as? Int
-            if (highlightIndex >= 0 && tagIdx == highlightIndex && !tv.text.isNullOrEmpty()) {
+            val hasText = !tv.text.isNullOrEmpty()
+            if (hasText && tagIdx != null) {
+                val isPrimary = highlightIndex >= 0 && tagIdx == highlightIndex
                 val pill = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 8f * density
-                    setColor(if (isDarkStrip) 0x20F2F2F0.toInt() else 0x14080808.toInt())
+                    cornerRadius = 16f * density
+                    if (isPrimary) {
+                        setColor(if (isDarkStrip) 0x2AF2F2F0.toInt() else 0x1A080808.toInt())
+                        setStroke(
+                            (1f * density).toInt().coerceAtLeast(1),
+                            ColorUtils.setAlphaComponent(accent, if (isDarkStrip) 140 else 110)
+                        )
+                    } else {
+                        setColor(if (isDarkStrip) 0x14F2F2F0.toInt() else 0x0C080808.toInt())
+                    }
                 }
-                tv.background = pill
+                val insetPill = android.graphics.drawable.InsetDrawable(pill, padH / 2, padV, padH / 2, padV)
+                tv.background = insetPill
             } else {
                 colors.setBackground(tv, ColorType.STRIP_BACKGROUND)
             }

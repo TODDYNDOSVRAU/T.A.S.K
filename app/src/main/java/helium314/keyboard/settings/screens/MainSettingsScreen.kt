@@ -6,11 +6,12 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,19 +22,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -52,12 +56,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,23 +84,26 @@ import helium314.keyboard.latin.common.Links
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.createPrefKeyForBooleanSettings
-import helium314.keyboard.latin.utils.SearchIcon
 import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.TalInter
 import helium314.keyboard.latin.utils.TalJetBrainsMono
+import helium314.keyboard.latin.utils.TalSpaceGrotesk
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.previewDark
+import helium314.keyboard.settings.HigFloatingTabDock
 import helium314.keyboard.settings.HigInsetDivider
 import helium314.keyboard.settings.HigInsetGroupedSection
 import helium314.keyboard.settings.HigLargeTitleHeader
 import helium314.keyboard.settings.HigMetricRow
+import helium314.keyboard.settings.HigMetricTile
 import helium314.keyboard.settings.HigNavigationRow
 import helium314.keyboard.settings.HigNavigationScaffold
-import helium314.keyboard.settings.HigSearchField
+import helium314.keyboard.settings.HigPrimaryButton
 import helium314.keyboard.settings.HigSecondaryButton
 import helium314.keyboard.settings.HigSegmentedControl
+import helium314.keyboard.settings.HigTabItem
 import helium314.keyboard.settings.HigToggleRow
 import helium314.keyboard.settings.HigTokens
 import helium314.keyboard.settings.SettingsActivity
@@ -100,12 +112,31 @@ import helium314.keyboard.settings.initPreview
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private enum class TaskSettingsLayer(val label: String) {
-    ESSENTIAL("ESSENTIAL"),
-    ADVANCED("ADVANCED"),
-    ENGINEERING("ENGINEERING")
+private enum class TaskHigTab(val title: String, val iconRes: Int) {
+    KEYBOARD("Teclado", R.drawable.ic_settings_layout),
+    STYLE("Estilo", R.drawable.ic_settings_appearance),
+    ENGINE("Motor", R.drawable.ic_settings_advanced)
 }
 
+private data class MiniThemeSpec(
+    val title: String,
+    val subtitle: String,
+    val key: String,
+    val canvas: Color,
+    val keyCap: Color,
+    val funcCap: Color,
+    val actionCap: Color
+)
+
+/**
+ * T.A.S.K. v4.1.0 — From-Scratch Modern Liquid Glass HIG Settings App (T.A.L. v1.2 Identity).
+ *
+ * Replaces the legacy top-tab layout with:
+ * - Floating Liquid Glass Bottom Tab Bar + Detached Circular Search Island
+ * - Large Collapsing Canvas Titles (Teclado / Estilo / Motor)
+ * - Borderless 24 dp Concentric Inset Grouped Cards
+ * - Interactive Mini-Keyboard Theme Studio & 2x2 Visual Telemetry Tiles
+ */
 @Composable
 fun MainSettingsScreen(
     onClickAbout: () -> Unit,
@@ -127,28 +158,39 @@ fun MainSettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val enabledSubtypes = SubtypeSettings.getEnabledSubtypes(true)
 
-    var activeLayer by rememberSaveable { mutableStateOf(TaskSettingsLayer.ESSENTIAL) }
+    var activeTab by rememberSaveable { mutableStateOf(TaskHigTab.KEYBOARD) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    var playgroundExpanded by rememberSaveable { mutableStateOf(false) }
     var testInput by rememberSaveable { mutableStateOf("") }
-    var showSearch by remember { mutableStateOf(false) }
+    var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf(TextFieldValue()) }
     val searchFocus = remember { FocusRequester() }
+    val playgroundFocus = remember { FocusRequester() }
 
-    val essentialScroll = rememberScrollState()
-    val advancedScroll = rememberScrollState()
-    val engineeringScroll = rememberScrollState()
-    val currentScroll = when (activeLayer) {
-        TaskSettingsLayer.ESSENTIAL -> essentialScroll
-        TaskSettingsLayer.ADVANCED -> advancedScroll
-        TaskSettingsLayer.ENGINEERING -> engineeringScroll
+    val scrollKeyboard = rememberScrollState()
+    val scrollStyle = rememberScrollState()
+    val scrollEngine = rememberScrollState()
+    val activeScroll = when (activeTab) {
+        TaskHigTab.KEYBOARD -> scrollKeyboard
+        TaskHigTab.STYLE -> scrollStyle
+        TaskHigTab.ENGINE -> scrollEngine
     }
 
-    LaunchedEffect(showSearch) {
-        if (showSearch) runCatching { searchFocus.requestFocus() }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    LaunchedEffect(searchActive) {
+        if (searchActive) runCatching { searchFocus.requestFocus() }
     }
 
-    BackHandler(enabled = showSearch || searchQuery.text.isNotEmpty()) {
-        showSearch = false
+    LaunchedEffect(playgroundExpanded) {
+        if (playgroundExpanded) {
+            delay(140)
+            runCatching { playgroundFocus.requestFocus() }
+        }
+    }
+
+    BackHandler(enabled = searchActive || searchQuery.text.isNotEmpty()) {
+        searchActive = false
         searchQuery = TextFieldValue()
     }
 
@@ -190,66 +232,41 @@ fun MainSettingsScreen(
         TaskHitboxBridge.getTelemetrySnapshot(context)
     }
 
+    val tabItems = remember {
+        TaskHigTab.entries.map { HigTabItem(it.title, it.iconRes) }
+    }
+
     HigNavigationScaffold(
-        inlineTitle = "T.A.S.K.",
-        scrollState = if (searchQuery.text.isBlank()) currentScroll else null,
+        inlineTitle = if (searchActive) "Buscar" else activeTab.title,
+        scrollState = if (searchActive && searchQuery.text.isNotBlank()) null else activeScroll,
         snackbarHostState = snackbarHostState,
-        trailingActions = {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = HigTokens.InnerShape,
-                border = BorderStroke(HigTokens.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-            ) {
-                Text(
-                    text = "OFFLINE",
-                    fontFamily = TalJetBrainsMono,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-            IconButton(onClick = {
-                showSearch = !showSearch
-                if (!showSearch) searchQuery = TextFieldValue()
-            }) {
-                SearchIcon()
-            }
-        },
-        headerExtra = {
-            AnimatedVisibility(visible = showSearch) {
-                HigSearchField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = "Buscar em todas as configurações...",
-                    focusRequester = searchFocus,
-                    showCancel = true,
-                    onCancel = {
-                        showSearch = false
-                        searchQuery = TextFieldValue()
+        floatingBottomOverlay = {
+            // Per HIG Virtual Keyboards spec: bottom tab bar recedes cleanly while typing in Playground,
+            // while bottom Search stays anchored above the keyboard.
+            if (!imeVisible || searchActive) {
+                HigFloatingTabDock(
+                    tabs = tabItems,
+                    selectedIndex = activeTab.ordinal,
+                    onSelectTab = { idx ->
+                        activeTab = TaskHigTab.entries[idx]
+                        refreshTick++
                     },
-                    modifier = Modifier.padding(horizontal = HigTokens.ScreenMargin, vertical = 6.dp)
-                )
-            }
-            if (searchQuery.text.isBlank()) {
-                Box(
+                    searchActive = searchActive,
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = { searchQuery = it },
+                    onToggleSearch = { active ->
+                        searchActive = active
+                        if (!active) searchQuery = TextFieldValue()
+                    },
+                    searchFocusRequester = searchFocus,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = HigTokens.ScreenMargin, vertical = 6.dp)
-                ) {
-                    HigSegmentedControl(
-                        labels = TaskSettingsLayer.entries.map { it.label },
-                        selectedIndex = activeLayer.ordinal,
-                        onSelect = { idx ->
-                            activeLayer = TaskSettingsLayer.entries[idx]
-                            refreshTick++
-                        }
-                    )
-                }
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
+                )
             }
         }
     ) {
-        if (searchQuery.text.isNotBlank()) {
+        if (searchActive && searchQuery.text.isNotBlank()) {
             val matches = remember(searchQuery.text) {
                 runCatching { SettingsActivity.settingsContainer.filter(searchQuery.text) }.getOrDefault(emptyList())
             }
@@ -260,15 +277,13 @@ fun MainSettingsScreen(
                     .padding(horizontal = HigTokens.ScreenMargin, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(HigTokens.SectionGap)
             ) {
+                HigLargeTitleHeader(title = "Resultados (${matches.size})")
                 if (matches.isEmpty()) {
-                    HigInsetGroupedSection(
-                        header = "Busca",
-                        footer = "Nenhuma configuração encontrada para \"${searchQuery.text}\"."
-                    ) {
-                        HigMetricRow("Resultados", "0")
+                    HigInsetGroupedSection(footer = "Nenhum ajuste encontrado para \"${searchQuery.text}\".") {
+                        HigMetricRow("Busca", "0 itens")
                     }
                 } else {
-                    HigInsetGroupedSection(header = "Resultados (${matches.size})") {
+                    HigInsetGroupedSection {
                         matches.forEachIndexed { idx, setting ->
                             setting.Preference()
                             if (idx < matches.lastIndex) {
@@ -277,106 +292,173 @@ fun MainSettingsScreen(
                         }
                     }
                 }
+                Spacer(Modifier.height(HigTokens.FloatingBarClearance))
             }
         } else {
             AnimatedContent(
-                targetState = activeLayer,
+                targetState = activeTab,
                 transitionSpec = {
-                    (fadeIn(tween(240, easing = HigTokens.DecelEase)) +
-                        slideInVertically(tween(240, easing = HigTokens.DecelEase)) { it / 20 }) togetherWith
-                        fadeOut(tween(130, easing = HigTokens.DecelEase))
+                    fadeIn(tween(220, easing = HigTokens.DecelEase)) togetherWith
+                        fadeOut(tween(120, easing = HigTokens.DecelEase))
                 },
                 modifier = Modifier.weight(1f),
-                label = "taskHigLayerTransition"
-            ) { layer ->
-                val scrollState = when (layer) {
-                    TaskSettingsLayer.ESSENTIAL -> essentialScroll
-                    TaskSettingsLayer.ADVANCED -> advancedScroll
-                    TaskSettingsLayer.ENGINEERING -> engineeringScroll
+                label = "higTabCrossfade"
+            ) { tab ->
+                val scrollState = when (tab) {
+                    TaskHigTab.KEYBOARD -> scrollKeyboard
+                    TaskHigTab.STYLE -> scrollStyle
+                    TaskHigTab.ENGINE -> scrollEngine
                 }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(scrollState)
+                        .imePadding()
                         .padding(horizontal = HigTokens.ScreenMargin),
                     verticalArrangement = Arrangement.spacedBy(HigTokens.SectionGap)
                 ) {
-                    // HIG Large Collapsing Navigation Title with T.A.S.K. Adaptive Matrix emblem
+                    // Clean HIG Large Navigation Title directly on the canvas
                     HigLargeTitleHeader(
-                        title = "T.A.S.K.",
-                        subtitle = "Totally Accurate Smart Keyboard · v${BuildConfig.VERSION_NAME}",
+                        title = tab.title,
                         scrollState = scrollState,
-                        trailing = {
-                            Surface(
-                                color = Color(0xFF080808),
-                                shape = HigTokens.GroupShape,
-                                border = BorderStroke(HigTokens.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_launcher_foreground),
-                                    contentDescription = "Logo T.A.S.K.",
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        },
-                        modifier = Modifier.padding(top = 6.dp)
+                        modifier = Modifier.padding(top = 18.dp)
                     )
 
-                    when (layer) {
-                        TaskSettingsLayer.ESSENTIAL -> {
-                            // 1. Live Typing Calibration Playground
-                            HigInsetGroupedSection(
-                                header = "Teste ao vivo",
-                                footer = "Digite normalmente acima. Ao reverter uma autocorreção com Backspace, a palavra é aprendida já na 1ª vez."
-                            ) {
-                                Column(
+                    when (tab) {
+                        TaskHigTab.KEYBOARD -> {
+                            // 1. HIG Top Profile / Identity Card (clean, unmistakable HIG Settings hero)
+                            HigInsetGroupedSection {
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    OutlinedTextField(
-                                        value = testInput,
-                                        onValueChange = {
-                                            testInput = it
-                                            refreshTick++
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    Surface(
+                                        color = Color(0xFF080808),
+                                        shape = CircleShape,
+                                        modifier = Modifier.size(54.dp)
+                                    ) {
+                                        Image(
+                                            painter = painterResource(R.drawable.ic_launcher_foreground),
+                                            contentDescription = "Logo T.A.S.K.",
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "T.A.S.K.",
+                                            fontFamily = TalSpaceGrotesk,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 18.sp,
+                                            lineHeight = 22.sp,
                                             color = MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        placeholder = {
+                                        )
+                                        Text(
+                                            text = "v${BuildConfig.VERSION_NAME} · 100% Offline · ${telemetry.adaptedKeyCount}/26 teclas",
+                                            fontFamily = TalInter,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    val testInteraction = remember { MutableInteractionSource() }
+                                    Surface(
+                                        color = if (playgroundExpanded) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .higPressFeedback(testInteraction, pressedScale = 0.94f)
+                                            .clickable(
+                                                interactionSource = testInteraction,
+                                                indication = null,
+                                                role = Role.Button
+                                            ) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                playgroundExpanded = !playgroundExpanded
+                                            }
+                                    ) {
+                                        Text(
+                                            text = if (playgroundExpanded) "Fechar" else "Testar",
+                                            fontFamily = TalInter,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = if (playgroundExpanded) MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                        )
+                                    }
+                                }
+
+                                // Collapsible live calibration sandbox inside the Hero Card
+                                AnimatedVisibility(
+                                    visible = playgroundExpanded,
+                                    enter = expandVertically(tween(240, easing = HigTokens.DecelEase)) + fadeIn(),
+                                    exit = shrinkVertically(tween(180)) + fadeOut()
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        HigInsetDivider(hasLeadingIcon = false)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.background,
+                                                shape = HigTokens.InnerShape,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(14.dp)
+                                                ) {
+                                                    if (testInput.isEmpty()) {
+                                                        Text(
+                                                            text = "Digite aqui para testar o teclado e o aprendizado na 1ª correção...",
+                                                            fontFamily = TalInter,
+                                                            fontSize = 12.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    BasicTextField(
+                                                        value = testInput,
+                                                        onValueChange = {
+                                                            testInput = it
+                                                            refreshTick++
+                                                        },
+                                                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            fontSize = 18.sp
+                                                        ),
+                                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                        minLines = 2,
+                                                        maxLines = 4,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .focusRequester(playgroundFocus)
+                                                    )
+                                                }
+                                            }
                                             Text(
-                                                "Digite aqui para testar o Dynamic Tap em tempo real.",
-                                                style = MaterialTheme.typography.bodyMedium,
+                                                text = "${telemetry.rescuedTaps} resgates · ${telemetry.learnedCorrectionPairs} pares · ${telemetry.blockedAutocorrectWords} palavras aprendidas",
+                                                fontFamily = TalJetBrainsMono,
+                                                fontSize = 12.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
-                                        },
-                                        shape = HigTokens.GroupShape,
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                                            focusedContainerColor = MaterialTheme.colorScheme.background,
-                                            unfocusedContainerColor = MaterialTheme.colorScheme.background
-                                        ),
-                                        minLines = 2,
-                                        maxLines = 4
-                                    )
-                                    Text(
-                                        text = "${telemetry.adaptedKeyCount}/26 teclas · ${telemetry.learnedCorrectionPairs} pares · ${telemetry.blockedAutocorrectWords} palavras aprendidas · ${telemetry.rescuedTaps} resgates",
-                                        fontFamily = TalJetBrainsMono,
-                                        fontSize = 12.sp,
-                                        lineHeight = 16.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                        }
+                                    }
                                 }
                             }
 
-                            // 2. HIG Inset-Grouped Core Settings Navigation
-                            HigInsetGroupedSection(header = "Configurações do teclado") {
+                            // 2. Group 1: Geral (HIG Inset Grouped)
+                            HigInsetGroupedSection(header = "Geral") {
                                 HigNavigationRow(
-                                    title = "Idiomas e layouts",
+                                    title = "Idiomas",
                                     subtitle = enabledSubtypes.joinToString(", ") { it.displayName() },
                                     iconRes = R.drawable.ic_settings_languages,
                                     onClick = onClickLanguage
@@ -384,82 +466,50 @@ fun MainSettingsScreen(
                                 HigInsetDivider(hasLeadingIcon = true)
                                 HigNavigationRow(
                                     title = "Preferências",
-                                    subtitle = "Som discreto e resposta tátil",
                                     trailingValue = "${"%.2f".format(keyboardHeightScale)}x",
                                     iconRes = R.drawable.ic_settings_preferences,
                                     onClick = onClickPreferences
                                 )
                                 HigInsetDivider(hasLeadingIcon = true)
                                 HigNavigationRow(
-                                    title = "Aparência",
-                                    subtitle = "Temas Escuro, Esmeralda, Claro e bordas",
-                                    iconRes = R.drawable.ic_settings_appearance,
-                                    onClick = onClickAppearance
+                                    title = "Dicionários",
+                                    trailingValue = "PT · EN",
+                                    iconRes = R.drawable.ic_dictionary,
+                                    onClick = onClickDictionaries
                                 )
-                                HigInsetDivider(hasLeadingIcon = true)
+                            }
+
+                            // 3. Group 2: Escrita (all rows with matching 32 dp squircle badges)
+                            HigInsetGroupedSection(header = "Escrita") {
                                 HigNavigationRow(
                                     title = "Correção de texto",
-                                    subtitle = "Autocorreção adaptativa e aprendizado na 1ª reversão",
+                                    subtitle = "Autocorreção e aprendizado imediato",
                                     iconRes = R.drawable.ic_settings_correction,
                                     onClick = onClickTextCorrection
                                 )
                                 HigInsetDivider(hasLeadingIcon = true)
                                 HigNavigationRow(
                                     title = "Digitação por deslize",
-                                    subtitle = "T.A.S.K. Glide offline PT-BR + EN-US",
+                                    trailingValue = if (gestureEnabledPref) "Ativo" else "Off",
                                     iconRes = R.drawable.ic_settings_gesture,
                                     onClick = onClickGestureTyping
                                 )
                                 HigInsetDivider(hasLeadingIcon = true)
                                 HigNavigationRow(
                                     title = "Barra de ferramentas",
-                                    subtitle = "Microfone, Clipboard, Editor DPAD e Flutuante",
-                                    iconRes = R.drawable.ic_settings_toolbar,
+                                    iconRes = R.drawable.ic_edit,
                                     onClick = onClickToolbar
-                                )
-                                HigInsetDivider(hasLeadingIcon = true)
-                                HigNavigationRow(
-                                    title = "Dicionário",
-                                    subtitle = "Léxico offline PT-BR (169k) · EN-US (129k)",
-                                    iconRes = R.drawable.ic_dictionary,
-                                    onClick = onClickDictionaries
                                 )
                             }
 
-                            // 3. Adaptive Anti-Error Controls
+                            // 4. Group 3: Inteligência adaptativa (clean aligned toggles)
                             HigInsetGroupedSection(
-                                header = "Motor anti-erro adaptativo",
-                                footer = "O núcleo central de 44% de cada letra permanece travado para evitar erros de vizinhança."
+                                header = "Inteligência adaptativa",
+                                footer = "Palavras revertidas com Backspace (como nomes próprios e gírias) são aprendidas já na 1ª vez."
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = "Amplitude do Dynamic Tap",
-                                        fontFamily = TalInter,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 18.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    HigSegmentedControl(
-                                        labels = TaskHitboxBridge.Sensitivity.entries.map { it.label },
-                                        selectedIndex = telemetry.sensitivity.ordinal,
-                                        onSelect = { idx ->
-                                            TaskHitboxBridge.setSensitivity(
-                                                context,
-                                                TaskHitboxBridge.Sensitivity.entries[idx]
-                                            )
-                                            refreshTick++
-                                        }
-                                    )
-                                }
-                                HigInsetDivider(hasLeadingIcon = false)
                                 HigToggleRow(
-                                    title = "Aprendizado direcional por tecla",
-                                    subtitle = "Expande cada letra na direção do seu toque real",
+                                    title = "Aprendizado por tecla",
+                                    subtitle = "Adapta cada letra ao ângulo do seu polegar",
                                     checked = telemetry.adaptiveEnabled,
                                     onCheckedChange = { enabled ->
                                         TaskHitboxBridge.setAdaptiveThumbEnabled(context, enabled)
@@ -468,19 +518,8 @@ fun MainSettingsScreen(
                                 )
                                 HigInsetDivider(hasLeadingIcon = false)
                                 HigToggleRow(
-                                    title = "Digitação por deslize (Glide)",
-                                    subtitle = "Deslize contínuo entre letras 100% offline",
-                                    checked = gestureEnabledPref,
-                                    onCheckedChange = { enabled ->
-                                        gestureEnabledPref = enabled
-                                        prefs.edit { putBoolean(Settings.PREF_GESTURE_INPUT, enabled) }
-                                        refreshTick++
-                                    }
-                                )
-                                HigInsetDivider(hasLeadingIcon = false)
-                                HigToggleRow(
-                                    title = "Multilíngue simultâneo (PT-BR + EN-US)",
-                                    subtitle = "Prevê, corrige e desliza nos dois idiomas juntos",
+                                    title = "Multilíngue PT-BR + EN-US",
+                                    subtitle = "Prevê e corrige os dois idiomas simultaneamente",
                                     checked = bilingualPtEnPref,
                                     onCheckedChange = { enabled ->
                                         bilingualPtEnPref = enabled
@@ -491,183 +530,102 @@ fun MainSettingsScreen(
                             }
                         }
 
-                        TaskSettingsLayer.ADVANCED -> {
-                            // 1. Quick Visual Theme Swatches
-                            HigInsetGroupedSection(
-                                header = "Temas e aparência rápida",
-                                footer = "Os temas aplicam-se instantaneamente ao teclado em modo claro e escuro."
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    val themeChoices = remember {
-                                        listOf(
-                                            Triple("Escuro", KeyboardTheme.THEME_TAL_DARK, Color(0xFF0A4E52)),
-                                            Triple("Esmeralda", KeyboardTheme.THEME_TASK_EMERALD, Color(0xFF084D3D)),
-                                            Triple("Claro", KeyboardTheme.THEME_TAL_LIGHT, Color(0xFFD4EAEB)),
-                                            Triple("Dinâmico", KeyboardTheme.THEME_DYNAMIC, Color(0xFF7EE3EA))
-                                        )
-                                    }
+                        TaskHigTab.STYLE -> {
+                            // 1. Live 2x2 Mini-Keyboard Theme Studio
+                            val themes = remember {
+                                listOf(
+                                    MiniThemeSpec(
+                                        title = "T.A.L. Dark",
+                                        subtitle = "OLED · Ice",
+                                        key = KeyboardTheme.THEME_TAL_DARK,
+                                        canvas = Color(0xFF080808),
+                                        keyCap = Color(0xFF24292C),
+                                        funcCap = Color(0xFF0A4E52),
+                                        actionCap = Color(0xFF7EE3EA)
+                                    ),
+                                    MiniThemeSpec(
+                                        title = "Esmeralda",
+                                        subtitle = "OLED · Verde",
+                                        key = KeyboardTheme.THEME_TASK_EMERALD,
+                                        canvas = Color(0xFF000000),
+                                        keyCap = Color(0xFF2B3135),
+                                        funcCap = Color(0xFF084D3D),
+                                        actionCap = Color(0xFF084D3D)
+                                    ),
+                                    MiniThemeSpec(
+                                        title = "T.A.L. Light",
+                                        subtitle = "Claro · Teal",
+                                        key = KeyboardTheme.THEME_TAL_LIGHT,
+                                        canvas = Color(0xFFF2F2F0),
+                                        keyCap = Color(0xFFFFFFFF),
+                                        funcCap = Color(0xFFD4EAEB),
+                                        actionCap = Color(0xFF0D6C74)
+                                    ),
+                                    MiniThemeSpec(
+                                        title = "Dinâmico",
+                                        subtitle = "Cores do sistema",
+                                        key = KeyboardTheme.THEME_DYNAMIC,
+                                        canvas = Color(0xFF141414),
+                                        keyCap = Color(0xFF2D2D2D),
+                                        funcCap = Color(0xFF1D1D1D),
+                                        actionCap = Color(0xFF7EE3EA)
+                                    )
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    text = "Temas do teclado",
+                                    fontFamily = TalInter,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 16.dp)
+                                )
+                                for (rowStart in listOf(0, 2)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        for ((label, themeKey, swatchColor) in themeChoices) {
-                                            val selected = activeThemePref == themeKey
-                                            val chipInteraction = remember { MutableInteractionSource() }
-                                            Surface(
-                                                color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceVariant,
-                                                shape = HigTokens.GroupShape,
-                                                border = BorderStroke(
-                                                    width = if (selected) 1.5.dp else HigTokens.Hairline,
-                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                                                ),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = HigTokens.RowMinHeight)
-                                                    .higPressFeedback(chipInteraction)
-                                                    .clickable(
-                                                        interactionSource = chipInteraction,
-                                                        indication = null
-                                                    ) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        activeThemePref = themeKey
-                                                        prefs.edit {
-                                                            putString(Settings.PREF_THEME_COLORS, themeKey)
-                                                            putString(Settings.PREF_THEME_COLORS_NIGHT, themeKey)
-                                                        }
-                                                        KeyboardSwitcher.getInstance().setThemeNeedsReload()
-                                                        refreshTick++
+                                        for (idx in rowStart..(rowStart + 1)) {
+                                            val spec = themes[idx]
+                                            val selected = activeThemePref == spec.key
+                                            MiniKeyboardThemeCard(
+                                                spec = spec,
+                                                selected = selected,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    activeThemePref = spec.key
+                                                    prefs.edit {
+                                                        putString(Settings.PREF_THEME_COLORS, spec.key)
+                                                        putString(Settings.PREF_THEME_COLORS_NIGHT, spec.key)
                                                     }
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(18.dp)
-                                                            .clip(CircleShape)
-                                                            .background(swatchColor)
-                                                    )
-                                                    Text(
-                                                        text = label,
-                                                        fontFamily = TalInter,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
+                                                    KeyboardSwitcher.getInstance().setThemeNeedsReload()
+                                                    refreshTick++
                                                 }
-                                            }
+                                            )
                                         }
                                     }
                                 }
-                                HigInsetDivider(hasLeadingIcon = false)
-                                HigNavigationRow(
-                                    title = "Cores e papel de parede",
-                                    subtitle = "Estilos completos, imagem de fundo e espaçamento",
-                                    iconRes = R.drawable.ic_settings_appearance,
-                                    onClick = onClickAppearance
-                                )
                             }
 
-                            // 2. Layout & Typing Ergonomics
-                            HigInsetGroupedSection(header = "Layout e ergonomia") {
-                                HigToggleRow(
-                                    title = "Dicas de números e símbolos",
-                                    subtitle = "Exibe números 1–0 e símbolos no canto das teclas",
-                                    checked = showHintsPref,
-                                    onCheckedChange = { enabled ->
-                                        showHintsPref = enabled
-                                        prefs.edit { putBoolean(Settings.PREF_SHOW_HINTS, enabled) }
-                                        KeyboardSwitcher.getInstance().setThemeNeedsReload()
-                                        refreshTick++
-                                    }
-                                )
-                                HigInsetDivider(hasLeadingIcon = false)
-                                HigToggleRow(
-                                    title = "Vírgula e ponto na fileira inferior",
-                                    subtitle = "Teclas dedicadas ao lado da barra de espaço com proteção de borda",
-                                    checked = showBottomPunctuationPref,
-                                    onCheckedChange = { enabled ->
-                                        showBottomPunctuationPref = enabled
-                                        prefs.edit { putBoolean(Settings.PREF_SHOW_BOTTOM_PUNCTUATION, enabled) }
-                                        KeyboardSwitcher.getInstance().setThemeNeedsReload()
-                                        refreshTick++
-                                    }
-                                )
-                                HigInsetDivider(hasLeadingIcon = false)
-                                HigToggleRow(
-                                    title = "Ampliação da tecla ao tocar",
-                                    subtitle = "Balão elevado com mola criticamente amortecida acima do toque",
-                                    checked = popupOnPref,
-                                    onCheckedChange = { enabled ->
-                                        popupOnPref = enabled
-                                        prefs.edit { putBoolean(Settings.PREF_POPUP_ON, enabled) }
-                                        KeyboardSwitcher.getInstance().setThemeNeedsReload()
-                                        refreshTick++
-                                    }
-                                )
-                                HigInsetDivider(hasLeadingIcon = false)
-                                HigToggleRow(
-                                    title = "Espaço automático após pontuação",
-                                    subtitle = "Insere espaço após vírgula, ponto e interrogação",
-                                    checked = autospacePunctPref,
-                                    onCheckedChange = { enabled ->
-                                        autospacePunctPref = enabled
-                                        prefs.edit { putBoolean(Settings.PREF_AUTOSPACE_AFTER_PUNCTUATION, enabled) }
-                                        refreshTick++
-                                    }
-                                )
-                                HigInsetDivider(hasLeadingIcon = false)
-                                HigToggleRow(
-                                    title = "Ponto com duplo espaço",
-                                    subtitle = "Desligado por padrão para evitar pontos acidentais",
-                                    checked = doubleSpacePeriodPref,
-                                    onCheckedChange = { enabled ->
-                                        doubleSpacePeriodPref = enabled
-                                        prefs.edit { putBoolean(Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD, enabled) }
-                                        refreshTick++
-                                    }
-                                )
-                                HigInsetDivider(hasLeadingIcon = false)
-                                HigToggleRow(
-                                    title = "Barra inteligente de ferramentas",
-                                    subtitle = "Alterna automaticamente entre ferramentas e sugestões",
-                                    checked = smartToolbarPref,
-                                    onCheckedChange = { enabled ->
-                                        smartToolbarPref = enabled
-                                        prefs.edit {
-                                            putBoolean(Settings.PREF_AUTO_SHOW_TOOLBAR, enabled)
-                                            putBoolean(Settings.PREF_AUTO_HIDE_TOOLBAR, enabled)
-                                        }
-                                        refreshTick++
-                                    }
-                                )
-                                HigInsetDivider(hasLeadingIcon = false)
+                            // 2. Ergonomics & Geometry
+                            HigInsetGroupedSection(header = "Ergonomia e teclas") {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "Altura física do teclado",
+                                        text = "Altura do teclado",
                                         fontFamily = TalInter,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 18.sp,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     val heightValues = remember { listOf(0.94f, 1.00f, 1.06f, 1.12f) }
-                                    val heightLabels = remember { listOf("0.94x", "1.00x", "1.06x", "1.12x") }
+                                    val heightLabels = remember { listOf("Compacto", "Padrão", "Alto", "Extra") }
                                     val selectedHeightIdx = remember(keyboardHeightScale) {
                                         heightValues.indices.minByOrNull { abs(heightValues[it] - keyboardHeightScale) } ?: 2
                                     }
@@ -690,47 +648,181 @@ fun MainSettingsScreen(
                                         }
                                     )
                                 }
+                                HigInsetDivider(hasLeadingIcon = false)
+                                HigToggleRow(
+                                    title = "Dicas de números e símbolos",
+                                    subtitle = "1–0 e símbolos no canto superior das letras",
+                                    checked = showHintsPref,
+                                    onCheckedChange = { enabled ->
+                                        showHintsPref = enabled
+                                        prefs.edit { putBoolean(Settings.PREF_SHOW_HINTS, enabled) }
+                                        KeyboardSwitcher.getInstance().setThemeNeedsReload()
+                                        refreshTick++
+                                    }
+                                )
+                                HigInsetDivider(hasLeadingIcon = false)
+                                HigToggleRow(
+                                    title = "Vírgula e ponto na base",
+                                    subtitle = "Teclas dedicadas com proteção anti-toque acidental",
+                                    checked = showBottomPunctuationPref,
+                                    onCheckedChange = { enabled ->
+                                        showBottomPunctuationPref = enabled
+                                        prefs.edit { putBoolean(Settings.PREF_SHOW_BOTTOM_PUNCTUATION, enabled) }
+                                        KeyboardSwitcher.getInstance().setThemeNeedsReload()
+                                        refreshTick++
+                                    }
+                                )
+                                HigInsetDivider(hasLeadingIcon = false)
+                                HigToggleRow(
+                                    title = "Balão de ampliação ao tocar",
+                                    subtitle = "Popup com mola criticamente amortecida",
+                                    checked = popupOnPref,
+                                    onCheckedChange = { enabled ->
+                                        popupOnPref = enabled
+                                        prefs.edit { putBoolean(Settings.PREF_POPUP_ON, enabled) }
+                                        KeyboardSwitcher.getInstance().setThemeNeedsReload()
+                                        refreshTick++
+                                    }
+                                )
+                                HigInsetDivider(hasLeadingIcon = false)
+                                HigToggleRow(
+                                    title = "Espaço após pontuação",
+                                    checked = autospacePunctPref,
+                                    onCheckedChange = { enabled ->
+                                        autospacePunctPref = enabled
+                                        prefs.edit { putBoolean(Settings.PREF_AUTOSPACE_AFTER_PUNCTUATION, enabled) }
+                                        refreshTick++
+                                    }
+                                )
+                                HigInsetDivider(hasLeadingIcon = false)
+                                HigToggleRow(
+                                    title = "Ponto com duplo espaço",
+                                    checked = doubleSpacePeriodPref,
+                                    onCheckedChange = { enabled ->
+                                        doubleSpacePeriodPref = enabled
+                                        prefs.edit { putBoolean(Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD, enabled) }
+                                        refreshTick++
+                                    }
+                                )
+                                HigInsetDivider(hasLeadingIcon = false)
+                                HigToggleRow(
+                                    title = "Barra inteligente",
+                                    checked = smartToolbarPref,
+                                    onCheckedChange = { enabled ->
+                                        smartToolbarPref = enabled
+                                        prefs.edit {
+                                            putBoolean(Settings.PREF_AUTO_SHOW_TOOLBAR, enabled)
+                                            putBoolean(Settings.PREF_AUTO_HIDE_TOOLBAR, enabled)
+                                        }
+                                        refreshTick++
+                                    }
+                                )
                             }
 
-                            // 3. System Sub-Screens
-                            HigInsetGroupedSection(header = "Sistema") {
+                            // 3. Advanced Styling & System
+                            HigInsetGroupedSection(header = "Personalização avançada") {
+                                HigNavigationRow(
+                                    title = "Cores e papel de parede",
+                                    iconRes = R.drawable.ic_settings_appearance,
+                                    onClick = onClickAppearance
+                                )
+                                HigInsetDivider(hasLeadingIcon = true)
                                 HigNavigationRow(
                                     title = stringResource(R.string.settings_screen_secondary_layouts),
-                                    subtitle = "Símbolos, teclado numérico 3x4 e emojis",
                                     iconRes = R.drawable.ic_settings_layout,
                                     onClick = onClickLayouts
                                 )
                                 HigInsetDivider(hasLeadingIcon = true)
                                 HigNavigationRow(
                                     title = stringResource(R.string.settings_screen_advanced),
-                                    subtitle = "Parâmetros avançados do motor de entrada",
                                     iconRes = R.drawable.ic_settings_advanced,
                                     onClick = onClickAdvanced
                                 )
                                 HigInsetDivider(hasLeadingIcon = true)
                                 HigNavigationRow(
                                     title = stringResource(R.string.settings_screen_about),
-                                    subtitle = "T.A.S.K. v${BuildConfig.VERSION_NAME} · Totally Accurate Labs (GPL-3.0)",
+                                    trailingValue = "v${BuildConfig.VERSION_NAME}",
                                     iconRes = R.drawable.ic_settings_about,
                                     onClick = onClickAbout
                                 )
                             }
                         }
 
-                        TaskSettingsLayer.ENGINEERING -> {
-                            // 1. Live 2D Zone Overlay Control
+                        TaskHigTab.ENGINE -> {
+                            // 1. 2x2 Visual Telemetry Dashboard Tiles
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    HigMetricTile(
+                                        value = "${"%.2f".format(telemetry.p99LatencyMs)}ms",
+                                        label = "Latência p99",
+                                        accent = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    HigMetricTile(
+                                        value = "${telemetry.rescuedTaps}",
+                                        label = "Toques resgatados",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    HigMetricTile(
+                                        value = "${telemetry.adaptedKeyCount}/26",
+                                        label = "Teclas adaptadas",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    HigMetricTile(
+                                        value = "${telemetry.blockedAutocorrectWords}",
+                                        label = "Palavras aprendidas",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            // 2. Dynamic Tap Tuning & Visualizer
                             HigInsetGroupedSection(
-                                header = "Visualizador de zonas 2D",
-                                footer = "Padrão OFF mantém as zonas dinâmicas ativas de forma invisível."
+                                header = "Dynamic Tap e diagnóstico",
+                                footer = "Núcleo central de 44% travado em todas as letras. Overlay OFF mantém as zonas ativas sem marcação visual."
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "Modo do overlay sobre o teclado",
+                                        text = "Amplitude adaptativa",
+                                        fontFamily = TalInter,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 18.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    HigSegmentedControl(
+                                        labels = TaskHitboxBridge.Sensitivity.entries.map { it.label },
+                                        selectedIndex = telemetry.sensitivity.ordinal,
+                                        onSelect = { idx ->
+                                            TaskHitboxBridge.setSensitivity(
+                                                context,
+                                                TaskHitboxBridge.Sensitivity.entries[idx]
+                                            )
+                                            refreshTick++
+                                        }
+                                    )
+                                }
+                                HigInsetDivider(hasLeadingIcon = false)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Overlay de zonas 2D",
                                         fontFamily = TalInter,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 18.sp,
@@ -750,54 +842,29 @@ fun MainSettingsScreen(
                                 }
                             }
 
-                            // 2. Live Telemetry Readout
-                            HigInsetGroupedSection(header = "Telemetria e aprendizado (meta <= 2.00 ms)") {
-                                HigMetricRow("p99 resolução", "${"%.3f".format(telemetry.p99LatencyMs)} ms")
-                                HigInsetDivider()
-                                HigMetricRow("Última resolução", "${"%.3f".format(telemetry.lastLatencyMs)} ms")
-                                HigInsetDivider()
-                                HigMetricRow("Último mapeamento", "${telemetry.lastGeoChar} -> ${telemetry.lastResChar} (${telemetry.lastProbPercent}%)")
-                                HigInsetDivider()
-                                HigMetricRow("Total de toques", "${telemetry.totalTaps}")
-                                HigInsetDivider()
-                                HigMetricRow("Toques resgatados", "${telemetry.rescuedTaps}")
-                                HigInsetDivider()
-                                HigMetricRow("Núcleo protegido (44%/52%)", "${telemetry.coreProtectedTaps}")
-                                HigInsetDivider()
-                                HigMetricRow("Teclas adaptadas", "${telemetry.adaptedKeyCount}/26")
+                            // 3. Detailed Calibration & Reset with Undo
+                            HigInsetGroupedSection(header = "Calibração por fileira") {
+                                HigMetricRow("Mapa direcional", telemetry.topAdaptedSummary)
                                 HigInsetDivider()
                                 HigMetricRow("Pares erro -> correção", "${telemetry.learnedCorrectionPairs}")
                                 HigInsetDivider()
-                                HigMetricRow("Palavras aprendidas (1ª reversão)", "${telemetry.blockedAutocorrectWords}")
+                                HigMetricRow("Amostras acumuladas", "${telemetry.calibrationSamples}")
                                 HigInsetDivider()
-                                HigMetricRow("Mapa direcional ativo", telemetry.topAdaptedSummary)
-                                HigInsetDivider()
-                                HigMetricRow("Offset vertical", "${"%.1f".format(telemetry.lastOffsetYPx)} px")
-                                HigInsetDivider()
-                                val activePrev = telemetry.prevWord.ifEmpty { "—" }
-                                val activePref = telemetry.currentPrefix.ifEmpty { "—" }
-                                HigMetricRow("Contexto (${telemetry.contextWordCount}w)", "$activePrev -> $activePref")
-                            }
-
-                            // 3. Per-Row Calibration & Undoable Reset
-                            HigInsetGroupedSection(header = "Calibração por fileira e controle") {
-                                val rowNames = listOf("Fileira 0 (QWERTY)", "Fileira 1 (ASDF)", "Fileira 2 (ZXCV)", "Fileira 3 (Base)")
+                                val rowNames = listOf("QWERTY", "ASDF", "ZXCV", "Base")
                                 for (r in 0 until 4) {
                                     val bx = telemetry.rowBiasX[r] * 100f
                                     val by = telemetry.rowBiasY[r] * 100f
-                                    HigMetricRow(rowNames[r], "dx=${"%+.1f".format(bx)}%  dy=${"%+.1f".format(by)}%")
+                                    HigMetricRow("Fileira ${rowNames[r]}", "dx=${"%+.1f".format(bx)}%  dy=${"%+.1f".format(by)}%")
                                     HigInsetDivider()
                                 }
-                                HigMetricRow("Amostras acumuladas", "${telemetry.calibrationSamples}")
-                                HigInsetDivider()
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        .padding(16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     HigSecondaryButton(
-                                        text = "Restaurar aprendizado",
+                                        text = "Restaurar",
                                         destructive = true,
                                         modifier = Modifier.weight(1f),
                                         onClick = {
@@ -806,7 +873,7 @@ fun MainSettingsScreen(
                                             refreshTick++
                                             scope.launch {
                                                 val res = snackbarHostState.showSnackbar(
-                                                    message = "Aprendizado direcional e vocabulário local restaurados.",
+                                                    message = "Aprendizado e vocabulário restaurados.",
                                                     actionLabel = "Desfazer",
                                                     duration = SnackbarDuration.Short
                                                 )
@@ -828,42 +895,23 @@ fun MainSettingsScreen(
                                 }
                             }
 
-                            // 4. Privacy & Native Engine Audit
-                            HigInsetGroupedSection(header = "Auditoria de privacidade e motor") {
-                                HigMetricRow("Motor nativo", "AOSP C++ libjni_latinime.so")
-                                HigInsetDivider()
-                                HigMetricRow("Motor Glide", "T.A.S.K. SHARK² offline")
-                                HigInsetDivider()
-                                HigMetricRow("Último deslize", "${telemetry.lastGlideWord} (${"%.2f".format(telemetry.lastGlideLatencyMs)} ms · ${telemetry.totalGlides}x)")
-                                HigInsetDivider()
-                                HigMetricRow("Idiomas simultâneos", if (telemetry.bilingualPtEn) "PT-BR + EN-US" else "Idioma único")
+                            // 4. Privacy & Offline GitHub Releases
+                            HigInsetGroupedSection(header = "Privacidade e atualizações") {
+                                HigMetricRow("Permissão INTERNET", "AUSENTE (0)")
                                 HigInsetDivider()
                                 HigMetricRow("RAM Trie (Flat-Int)", "${telemetry.estimatedTrieRamKb} KB")
                                 HigInsetDivider()
-                                HigMetricRow("Permissão INTERNET", "AUSENTE (0)")
+                                HigMetricRow("Versão", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                                 HigInsetDivider()
-                                HigMetricRow("Permissão READ_CONTACTS", "AUSENTE (0)")
-                                HigInsetDivider()
-                                HigMetricRow("Armazenamento local", "Vetores + vocabulário offline")
-                                HigInsetDivider()
-                                HigMetricRow("Campos sensíveis", "Estático · zero gravação")
-                            }
-
-                            // 5. GitHub Releases & Zero-Permission Updates
-                            HigInsetGroupedSection(header = "Atualizações e integridade (GitHub)") {
-                                HigMetricRow("Versão instalada", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                                HigInsetDivider()
-                                HigMetricRow("Assinatura SHA-256", "c8ccda66…1e0b5")
-                                HigInsetDivider()
-                                HigMetricRow("Canal de atualização", "GitHub Releases · 0 permissão rede")
+                                HigMetricRow("Assinatura", "c8ccda66…1e0b5")
                                 HigInsetDivider()
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        .padding(16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    HigSecondaryButton(
+                                    HigPrimaryButton(
                                         text = "Ver releases",
                                         modifier = Modifier.weight(1f),
                                         onClick = {
@@ -872,7 +920,7 @@ fun MainSettingsScreen(
                                             runCatching { context.startActivity(intent) }.onFailure {
                                                 scope.launch {
                                                     snackbarHostState.showSnackbar(
-                                                        message = "Não foi possível abrir o navegador. Acesse TODDYNDOSVRAU/T.A.S.K no GitHub.",
+                                                        message = "Não foi possível abrir o navegador.",
                                                         duration = SnackbarDuration.Short
                                                     )
                                                 }
@@ -897,7 +945,7 @@ fun MainSettingsScreen(
                                                 runCatching { context.startActivity(cfgIntent) }
                                                 scope.launch {
                                                     snackbarHostState.showSnackbar(
-                                                        message = "Obtainium não encontrado; abrindo obtainium.json para atualização automática pelo GitHub.",
+                                                        message = "Obtainium não encontrado; abrindo obtainium.json.",
                                                         duration = SnackbarDuration.Short
                                                     )
                                                 }
@@ -909,11 +957,11 @@ fun MainSettingsScreen(
                         }
                     }
 
-                    // Fixed T.A.L. Signature Footer
+                    // Fixed T.A.L. Signature Footer + clearance for floating Liquid Glass Tab Dock
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 18.dp),
+                            .padding(top = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -926,6 +974,185 @@ fun MainSettingsScreen(
                             text = "© 2026 Totally Accurate Labs · MADE BY T.A.L.",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(Modifier.height(HigTokens.FloatingBarClearance))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactive 24 dp concentric HIG Theme Card rendering an authentic miniature 4-row keyboard preview.
+ */
+@Composable
+private fun MiniKeyboardThemeCard(
+    spec: MiniThemeSpec,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = HigTokens.GroupShape,
+        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = modifier
+            .higPressFeedback(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Miniature live keyboard preview inside concentric 12 dp frame
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(HigTokens.InnerShape)
+                    .background(spec.canvas)
+                    .padding(6.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Row 1: 8 mini alpha keys
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        repeat(8) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(spec.keyCap)
+                            )
+                        }
+                    }
+                    // Row 2: 7 mini alpha keys inset
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        repeat(7) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(spec.keyCap)
+                            )
+                        }
+                    }
+                    // Row 3: Shift + 5 keys + Backspace
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(spec.funcCap)
+                        )
+                        repeat(5) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(spec.keyCap)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(spec.funcCap)
+                        )
+                    }
+                    // Row 4: ?123 + Spacebar + Capsule Enter Action
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1.6f)
+                                .height(11.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(spec.funcCap)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(4.6f)
+                                .height(11.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(spec.keyCap)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1.8f)
+                                .height(11.dp)
+                                .clip(CircleShape)
+                                .background(spec.actionCap)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = spec.title,
+                        fontFamily = TalInter,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = spec.subtitle,
+                        fontFamily = TalInter,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_setup_check),
+                            contentDescription = "Selecionado",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }

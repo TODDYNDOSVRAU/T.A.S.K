@@ -133,8 +133,8 @@ public final class KeyPreviewChoreographer {
         final Colors colors = Settings.getValues().mColors;
         boolean hasPopupKeys = (key.getPopupKeys() != null);
         final float density = keyPreviewView.getResources().getDisplayMetrics().density;
-        final int previewWidth = Math.max(key.getDrawWidth() + Math.round(10f * density), Math.round(38f * density));
-        final int previewHeight = key.getHeight() + Math.round(16f * density);
+        final int previewWidth = Math.max(key.getDrawWidth() + Math.round(14f * density), Math.round(42f * density));
+        final int previewHeight = key.getHeight() + Math.round(22f * density);
         final int keyDrawWidth = key.getDrawWidth();
         final int originX = CoordinateUtils.x(originCoords);
         final int keyPreviewPosition;
@@ -151,18 +151,21 @@ public final class KeyPreviewChoreographer {
         keyPreviewView.setPreviewBackground(hasPopupKeys, keyPreviewPosition);
         final int bgCol = colors.get(ColorType.KEY_PREVIEW_BACKGROUND);
         final boolean isDarkPreview = ColorUtils.calculateLuminance(bgCol) < 0.5;
+        final int elevatedBg = isDarkPreview
+                ? ColorUtils.blendARGB(bgCol, android.graphics.Color.WHITE, 0.12f)
+                : bgCol;
         final GradientDrawable pillBg = (keyPreviewView.getBackground() instanceof GradientDrawable)
                 ? (GradientDrawable) keyPreviewView.getBackground()
                 : new GradientDrawable();
         pillBg.setShape(GradientDrawable.RECTANGLE);
-        pillBg.setCornerRadius(12f * density);
-        pillBg.setColor(bgCol);
+        pillBg.setCornerRadius(16f * density);
+        pillBg.setColor(elevatedBg);
         pillBg.setStroke(
-                Math.max(1, Math.round(0.75f * density)),
-                isDarkPreview ? 0x2AF2F2F0 : 0x22080808
+                Math.max(1, Math.round(1.0f * density)),
+                isDarkPreview ? 0x42F2F2F0 : 0x28080808
         );
         keyPreviewView.setBackground(pillBg);
-        keyPreviewView.setElevation(6f * density);
+        keyPreviewView.setElevation(10f * density);
         keyPreviewView.setPreviewVisual(key, iconsSet, drawParams);
 
         mParams.setDeterministicGeometry(
