@@ -1874,12 +1874,12 @@ object TaskHitboxBridge {
                 val avgW = (lhb.width() + rhb.width()) * 0.5f
                 val langDelta = (charBoosts[lChar] - charBoosts[rChar]) * (avgW * maxShiftRatio)
                 val dirDelta = if (adaptiveThumbEnabled) {
-                    (keyGrowRight[lChar] - keyGrowLeft[rChar]) * (avgW * 0.55f) +
-                        (keyMeanDx[lChar] + keyMeanDx[rChar]) * (avgW * 0.25f)
+                    ((keyGrowRight[lChar] - keyGrowLeft[rChar]) * (avgW * 0.45f))
+                        .coerceIn(-0.14f * avgW, 0.14f * avgW)
                 } else 0f
                 val confDelta = if (adaptiveThumbEnabled) {
                     ((keyConfusion[rChar * 26 + lChar] - keyConfusion[lChar * 26 + rChar]) / 6f)
-                        .coerceIn(-0.18f, 0.18f) * avgW
+                        .coerceIn(-0.10f, 0.10f) * avgW
                 } else 0f
                 val delta = langDelta + dirDelta + confDelta
 
@@ -1927,12 +1927,12 @@ object TaskHitboxBridge {
                     val bBoost = charBoosts[bChar]
                     val langDeltaY = (tBoost - bBoost) * (avgH * maxVertRatio)
                     val dirDeltaY = if (adaptiveThumbEnabled) {
-                        (keyGrowBottom[tChar] - keyGrowTop[bChar]) * (avgH * 0.45f) +
-                            ((keyMeanDy[tChar] - BASE_VERTICAL_BIAS_RATIO) + (keyMeanDy[bChar] - BASE_VERTICAL_BIAS_RATIO)) * (avgH * 0.20f)
+                        ((keyGrowBottom[tChar] - keyGrowTop[bChar]) * (avgH * 0.40f))
+                            .coerceIn(-0.10f * avgH, 0.10f * avgH)
                     } else 0f
                     val confDeltaY = if (adaptiveThumbEnabled) {
                         ((keyConfusion[bChar * 26 + tChar] - keyConfusion[tChar * 26 + bChar]) / 8f)
-                            .coerceIn(-0.14f, 0.14f) * avgH
+                            .coerceIn(-0.08f, 0.08f) * avgH
                     } else 0f
                     val deltaY = langDeltaY + dirDeltaY + confDeltaY
 
@@ -2139,10 +2139,8 @@ object TaskHitboxBridge {
                         val matchCh = zoneCharIdx[matchIdx]
                         val mW = mHb.width().toFloat().coerceAtLeast(1f)
                         val mH = mHb.height().toFloat().coerceAtLeast(1f)
-                        val mPcx = mHb.exactCenterX() + keyMeanDx[matchCh] * mW * 0.5f
-                        val mPcy = mHb.exactCenterY() + (keyMeanDy[matchCh] - BASE_VERTICAL_BIAS_RATIO) * mH * 0.5f
-                        val mDx = (adjX - mPcx) / mW
-                        val mDy = (adjY - mPcy) / mH
+                        val mDx = (adjX - mHb.exactCenterX()) / mW
+                        val mDy = (adjY - mHb.exactCenterY()) / mH
                         var bestEv = (mDx * mDx + mDy * mDy) - 0.18f * charProbs[matchCh]
                         var bestCand = matchIdx
                         for (i in 0 until zoneCount) {
@@ -2156,10 +2154,8 @@ object TaskHitboxBridge {
                             val cHb = ck.hitBox
                             val cW = cHb.width().toFloat().coerceAtLeast(1f)
                             val cH = cHb.height().toFloat().coerceAtLeast(1f)
-                            val cPcx = cHb.exactCenterX() + keyMeanDx[ch] * cW * 0.5f
-                            val cPcy = cHb.exactCenterY() + (keyMeanDy[ch] - BASE_VERTICAL_BIAS_RATIO) * cH * 0.5f
-                            val cDx = (adjX - cPcx) / cW
-                            val cDy = (adjY - cPcy) / cH
+                            val cDx = (adjX - cHb.exactCenterX()) / cW
+                            val cDy = (adjY - cHb.exactCenterY()) / cH
                             val confTerm = (keyConfusion[matchCh * 26 + ch].coerceAtMost(5f) / 5f)
                             val ev = (cDx * cDx + cDy * cDy) - 0.18f * charProbs[ch] - 0.12f * confTerm
                             if (ev + 0.04f < bestEv) {
@@ -2576,22 +2572,26 @@ object TaskHitboxBridge {
 
         if (normX < -0.05f) {
             val gain = ((-normX) * 0.45f).coerceAtMost(MAX_KEY_GROW_X)
-            keyGrowLeft[rightIdx] = (keyGrowLeft[rightIdx] * (1f - EMA_ERROR_ALPHA) + gain).coerceIn(0f, MAX_KEY_GROW_X)
+            keyGrowLeft[rightIdx] = (keyGrowLeft[rightIdx] * (1f - EMA_ERROR_ALPHA) + gain * EMA_ERROR_ALPHA)
+                .coerceIn(0f, MAX_KEY_GROW_X)
         } else if (normX > 0.05f) {
             val gain = (normX * 0.45f).coerceAtMost(MAX_KEY_GROW_X)
-            keyGrowRight[rightIdx] = (keyGrowRight[rightIdx] * (1f - EMA_ERROR_ALPHA) + gain).coerceIn(0f, MAX_KEY_GROW_X)
+            keyGrowRight[rightIdx] = (keyGrowRight[rightIdx] * (1f - EMA_ERROR_ALPHA) + gain * EMA_ERROR_ALPHA)
+                .coerceIn(0f, MAX_KEY_GROW_X)
         }
 
         if (normY < -0.05f) {
             val gainY = ((-normY) * 0.35f).coerceAtMost(MAX_KEY_GROW_Y)
-            keyGrowTop[rightIdx] = (keyGrowTop[rightIdx] * (1f - EMA_ERROR_ALPHA) + gainY).coerceIn(0f, MAX_KEY_GROW_Y)
+            keyGrowTop[rightIdx] = (keyGrowTop[rightIdx] * (1f - EMA_ERROR_ALPHA) + gainY * EMA_ERROR_ALPHA)
+                .coerceIn(0f, MAX_KEY_GROW_Y)
         } else if (normY > 0.05f) {
             val gainY = (normY * 0.35f).coerceAtMost(MAX_KEY_GROW_Y)
-            keyGrowBottom[rightIdx] = (keyGrowBottom[rightIdx] * (1f - EMA_ERROR_ALPHA) + gainY).coerceIn(0f, MAX_KEY_GROW_Y)
+            keyGrowBottom[rightIdx] = (keyGrowBottom[rightIdx] * (1f - EMA_ERROR_ALPHA) + gainY * EMA_ERROR_ALPHA)
+                .coerceIn(0f, MAX_KEY_GROW_Y)
         }
 
         keySamples[rightIdx]++
-        keyConfusion[wrongIdx * 26 + rightIdx] = (keyConfusion[wrongIdx * 26 + rightIdx] + 1f).coerceAtMost(20f)
+        keyConfusion[wrongIdx * 26 + rightIdx] = (keyConfusion[wrongIdx * 26 + rightIdx] + 1f).coerceAtMost(8f)
         learnedCorrectionPairs++
         zoneGeneration++
         learningDirty = true
@@ -2652,12 +2652,13 @@ object TaskHitboxBridge {
                     keyGrowTop[keyIdx] = (keyGrowTop[keyIdx] * (1f - EMA_KEY_ALPHA * 0.5f)).coerceIn(0f, MAX_KEY_GROW_Y)
                 }
 
-                if (abs(normX) <= 0.24f && abs(normY) <= 0.24f) {
+                if (abs(normX) <= 0.38f && abs(normY) <= 0.38f) {
+                    val decay = if (abs(normX) <= 0.24f && abs(normY) <= 0.24f) 0.96f else 0.985f
                     val rowOffset = keyIdx * 26
                     for (j in 0 until 26) {
                         val v = keyConfusion[rowOffset + j]
                         if (v > 0f) {
-                            val decayed = v * 0.96f
+                            val decayed = v * decay
                             keyConfusion[rowOffset + j] = if (decayed < 0.25f) 0f else decayed
                         }
                     }

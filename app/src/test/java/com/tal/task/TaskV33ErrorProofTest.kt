@@ -329,4 +329,30 @@ class TaskV33ErrorProofTest {
             "1 manual verbatim pick + 1 autocorrect revert must activate revert shield"
         )
     }
+
+    @Test
+    fun longTermMixedTypingNeverCorruptsCoreKeyResolution() {
+        val (latinIME, kb) = setupFreshKeyboard()
+        val sampleKeys = listOf('a', 's', 'd', 'e', 'r', 't', 'o', 'p', 'c', 'm')
+        // Simulate 200 mixed off-center taps + occasional corrections
+        repeat(20) { round ->
+            for (ch in sampleKeys) {
+                val k = assertNotNull(kb.getKey(ch.code))
+                val dx = if (round % 3 == 0) -0.18f else if (round % 3 == 1) 0.16f else 0.0f
+                val dy = if (round % 2 == 0) 0.12f else -0.10f
+                val tx = (k.hitBox.exactCenterX() + k.hitBox.width() * dx).toInt()
+                val ty = (k.hitBox.exactCenterY() + k.hitBox.height() * dy).toInt()
+                TaskHitboxBridge.updateFullTextContext(latinIME, "", "pt-BR")
+                TaskHitboxBridge.resolveKey(kb, tx, ty, k)
+                TaskHitboxBridge.onTapCommitted(ch.code)
+            }
+        }
+        // Every key's center tap must still resolve strictly to itself
+        for (ch in sampleKeys) {
+            val k = assertNotNull(kb.getKey(ch.code))
+            TaskHitboxBridge.updateFullTextContext(latinIME, "", "pt-BR")
+            val resolved = TaskHitboxBridge.resolveKey(kb, k.hitBox.centerX(), k.hitBox.centerY(), k)
+            assertEquals(ch.code, resolved?.code, "Center tap on '$ch' must still resolve '$ch' after 200 samples")
+        }
+    }
 }
