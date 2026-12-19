@@ -155,13 +155,13 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                 THEME_TAL_DARK -> DefaultColors(
                     themeStyle,
                     hasBorders,
-                    "#7EE3EA".toColorInt(), // Ice accent (13.4:1 on #080808)
-                    "#080808".toColorInt(), // Absolute Black OLED background
-                    "#24292C".toColorInt(), // Elevated dark slate alpha & emoji/space keys
-                    "#0A4E52".toColorInt(), // Deep Teal container for Shift, Delete, ?123, ',', '.', Enter
-                    "#24292C".toColorInt(), // Spacebar matched to alpha surface
-                    "#F2F2F0".toColorInt(), // Precision White glyph text
-                    "#B4BCBF".toColorInt(), // Crisp high-contrast corner hint text
+                    "#7EE3EA".toColorInt(), // T.A.L. Ice focal accent (13.4:1 on #080808, <=5% surface)
+                    "#111113".toColorInt(), // Refractive obsidian Liquid Glass deck
+                    "#343437".toColorInt(), // Elevated frosted glass alpha & space keycaps
+                    "#212124".toColorInt(), // Quiet smoked glass modifier keycaps (Shift, Delete, ?123)
+                    "#343437".toColorInt(), // Spacebar matched to frosted glass alpha surface
+                    "#F2F2F0".toColorInt(), // Precision White crisp optical glyph text
+                    "#8C8C8C".toColorInt(), // Technical Gray calm corner hints
                     keyboardBackground = backgroundImage
                 )
                 THEME_TASK_EMERALD -> DefaultColors(
@@ -173,19 +173,19 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     "#084D3D".toColorInt(), // Deep emerald functional & circular action containers
                     "#2B3135".toColorInt(), // Spacebar surface
                     "#F2F2F0".toColorInt(), // Crisp white primary glyphs
-                    "#C8CFD3".toColorInt(), // Legible top-right symbol & digit hints
+                    "#A9B2B7".toColorInt(), // Legible top-right symbol & digit hints
                     keyboardBackground = backgroundImage
                 )
                 THEME_TAL_LIGHT -> DefaultColors(
                     themeStyle,
                     hasBorders,
-                    "#0D6C74".toColorInt(), // Deep Teal accent (5.5:1 on #F2F2F0)
-                    "#F2F2F0".toColorInt(), // Precision White canvas
-                    "#FFFFFF".toColorInt(), // Elevated white letter & space keys
-                    "#D4EAEB".toColorInt(), // Soft teal container for functional & punctuation keys
-                    "#FFFFFF".toColorInt(), // Spacebar
-                    "#080808".toColorInt(), // Absolute Black text
-                    "#6B6B6B".toColorInt(), // Technical Gray light hints
+                    "#0D6C74".toColorInt(), // T.A.L. Deep Teal focal accent (5.5:1 on #F2F2F0)
+                    "#E5E5E2".toColorInt(), // Frosted warm Precision mist deck
+                    "#FFFFFF".toColorInt(), // Pure white frosted glass alpha & space keycaps
+                    "#D0D0CC".toColorInt(), // Quiet silver-mist smoked modifier keycaps
+                    "#FFFFFF".toColorInt(), // Spacebar matched to frosted white glass
+                    "#080808".toColorInt(), // Absolute Black crisp optical glyph text
+                    "#6B6B6B".toColorInt(), // Technical Gray light corner hints
                     keyboardBackground = backgroundImage
                 )
                 THEME_DYNAMIC -> {

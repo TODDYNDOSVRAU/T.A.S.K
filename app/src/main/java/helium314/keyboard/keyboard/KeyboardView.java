@@ -14,6 +14,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Paint.Align;
 import android.graphics.PorterDuff;
@@ -21,6 +22,7 @@ import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.RenderNode;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.NinePatchDrawable;
@@ -49,6 +51,7 @@ import helium314.keyboard.latin.suggestions.MoreSuggestions;
 import helium314.keyboard.latin.suggestions.MoreSuggestionsView;
 import helium314.keyboard.latin.utils.TypefaceUtils;
 
+import java.util.HashMap;
 import java.util.HashSet;
 
 /** A view that renders a virtual {@link Keyboard}. */
@@ -120,15 +123,19 @@ public class KeyboardView extends View {
     private final Paint mKeyRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     @NonNull
     private final RectF mKeyCapRect = new RectF();
+    @NonNull
+    private final HashMap<Long, LinearGradient> mGlassShaderCache = new HashMap<>(8);
     private boolean mIsDarkBackground = true;
     private int mCachedShiftIconColor = Color.TRANSPARENT;
     private int mFunctionalAccentColor = 0xFF7EE3EA;
+    private int mPrimaryGlyphColor = 0xFFF2F2F0;
+    private int mActionGlyphColor = 0xFF080808;
     @Nullable
     private ColorFilter mShiftActiveIconColorFilter;
     @Nullable
-    private ColorFilter mFunctionalAccentFilter;
+    private ColorFilter mActionIconColorFilter;
     @Nullable
-    private ColorFilter mWhiteIconFilter;
+    private ColorFilter mPrimaryGlyphIconFilter;
 
     public KeyboardView(final Context context, final AttributeSet attrs) {
         this(context, attrs, R.attr.keyboardViewStyle);
@@ -140,7 +147,7 @@ public class KeyboardView extends View {
         mDensity = context.getResources().getDisplayMetrics().density;
         mDp1 = Math.max(1f, mDensity);
         mKeyRimPaint.setStyle(Paint.Style.STROKE);
-        mKeyRimPaint.setStrokeWidth(Math.max(1f, 0.65f * mDensity));
+        mKeyRimPaint.setStrokeWidth(Math.max(1f, 0.85f * mDensity));
         mIsTaskRoundedMainKey = computeIsTaskRoundedMainKeyView();
 
         final TypedArray keyboardViewAttr = context.obtainStyledAttributes(attrs,
@@ -224,21 +231,22 @@ public class KeyboardView extends View {
         mKeyboard = keyboard;
         mIsTaskRoundedMainKey = computeIsTaskRoundedMainKeyView();
         mIsDarkBackground = ColorUtils.calculateLuminance(mColors.get(ColorType.MAIN_BACKGROUND)) < 0.5;
-        mFunctionalAccentColor = mIsDarkBackground
-                ? mColors.get(ColorType.GESTURE_TRAIL)
-                : mColors.get(ColorType.ACTION_KEY_BACKGROUND);
-        final int invertedGlyphColor = mIsDarkBackground ? Color.rgb(8, 8, 8) : Color.rgb(0xF2, 0xF2, 0xF0);
-        if (mShiftActiveIconColorFilter == null || invertedGlyphColor != mCachedShiftIconColor) {
-            mCachedShiftIconColor = invertedGlyphColor;
+        mGlassShaderCache.clear();
+        mFunctionalAccentColor = mColors.get(ColorType.ACTION_KEY_BACKGROUND);
+        mPrimaryGlyphColor = mColors.get(ColorType.KEY_TEXT);
+        final boolean isBrightAccent = ColorUtils.calculateLuminance(mFunctionalAccentColor) > 0.45;
+        mActionGlyphColor = isBrightAccent ? Color.rgb(8, 8, 8) : Color.rgb(0xF2, 0xF2, 0xF0);
+        // Active Shift in HIG uses an inverted light glass cap with crisp dark arrow on both themes
+        final int shiftActiveGlyph = Color.rgb(8, 8, 8);
+        if (mShiftActiveIconColorFilter == null || shiftActiveGlyph != mCachedShiftIconColor) {
+            mCachedShiftIconColor = shiftActiveGlyph;
             mShiftActiveIconColorFilter = BlendModeColorFilterCompat.createBlendModeColorFilterCompat(
-                    invertedGlyphColor, BlendModeCompat.SRC_IN);
+                    shiftActiveGlyph, BlendModeCompat.SRC_IN);
         }
-        mFunctionalAccentFilter = BlendModeColorFilterCompat.createBlendModeColorFilterCompat(
-                mFunctionalAccentColor, BlendModeCompat.SRC_IN);
-        if (mWhiteIconFilter == null) {
-            mWhiteIconFilter = BlendModeColorFilterCompat.createBlendModeColorFilterCompat(
-                    Color.rgb(0xF2, 0xF2, 0xF0), BlendModeCompat.SRC_IN);
-        }
+        mActionIconColorFilter = BlendModeColorFilterCompat.createBlendModeColorFilterCompat(
+                mActionGlyphColor, BlendModeCompat.SRC_IN);
+        mPrimaryGlyphIconFilter = BlendModeColorFilterCompat.createBlendModeColorFilterCompat(
+                mPrimaryGlyphColor, BlendModeCompat.SRC_IN);
         mKeyScaleForText = (float) Math.sqrt(1 / Settings.getValues().mKeyboardHeightScale);
         int scale = Math.min(2 * keyboard.mMostCommonKeyWidth, keyboard.mMostCommonKeyHeight - keyboard.mVerticalGap);
         int scaledKeySize = (int) (scale * mKeyScaleForText);
@@ -462,13 +470,17 @@ public class KeyboardView extends View {
 
     private static boolean isFunctionalTintedKey(@NonNull final Key key) {
         final int code = key.getCode();
-        if (code == KeyCode.EMOJI || code == KeyCode.LANGUAGE_SWITCH) {
+        if (code == Constants.CODE_SPACE || code == KeyCode.ZWNJ) {
             return false;
         }
-        return key.hasFunctionalBackground() || code == ',' || code == '.';
+        return key.hasFunctionalBackground()
+                || code == KeyCode.EMOJI
+                || code == KeyCode.LANGUAGE_SWITCH
+                || code == ','
+                || code == '.';
     }
 
-    // Draw key background.
+    // Draw Liquid Glass HIG keycap background (zero per-frame allocations).
     protected void onDrawKeyBackground(@NonNull final Key key, @NonNull final Canvas canvas,
             @NonNull final Drawable background) {
         final int keyWidth = key.getDrawWidth();
@@ -478,88 +490,118 @@ public class KeyboardView extends View {
                 return;
             }
             final float density = mDensity;
-            final float dp1 = mDp1;
             final boolean isActionKey = key.hasActionKeyBackground();
-            // HIG architectural continuous corner radius: 8.5 dp on alpha/functional keys, full capsule on Enter
+            // Optical floating acoustic gutters while preserving 100% full touch hitboxes
+            final float insetX = Math.min(1.5f * density, keyWidth * 0.08f);
+            final float insetY = Math.min(1.6f * density, keyHeight * 0.06f);
+            final float left = insetX;
+            final float top = insetY;
+            final float right = Math.max(left + mDp1, keyWidth - insetX);
+            final float bottom = Math.max(top + mDp1, keyHeight - insetY);
+            final float drawW = right - left;
+            final float drawH = bottom - top;
+
+            // Smooth HIG continuous radius: 10 dp squircle feel on regular keys, full pill capsule on Action/Enter
             final float radius = isActionKey
-                    ? Math.min(keyWidth, keyHeight) * 0.5f
-                    : Math.min(8.5f * density, Math.min(keyWidth, keyHeight) * 0.24f);
+                    ? Math.min(drawW, drawH) * 0.5f
+                    : Math.min(10f * density, Math.min(drawW, drawH) * 0.28f);
+
             final Keyboard kb = getKeyboard();
             final boolean shiftActive = isShiftActiveOnKeyboard(key, kb);
             final boolean capsLocked = shiftActive && isAlphabetCapsLocked(kb);
+            final boolean isModifier = isFunctionalTintedKey(key);
             final int capColor;
-            if (capsLocked) {
-                capColor = mIsDarkBackground
-                        ? mColors.get(ColorType.GESTURE_TRAIL)
-                        : Color.rgb(8, 8, 8);
-            } else if (shiftActive) {
-                capColor = ColorUtils.blendARGB(
-                        mColors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND),
-                        mFunctionalAccentColor,
-                        0.22f);
+            if (shiftActive) {
+                // HIG active Shift / Caps Lock: crisp bright inverted glass cap
+                capColor = mIsDarkBackground ? 0xFFF2F2F0 : 0xFFFFFFFF;
             } else if (isActionKey) {
-                capColor = mIsDarkBackground
-                        ? mColors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND)
-                        : mColors.get(ColorType.ACTION_KEY_BACKGROUND);
+                // Single focal T.A.L. Accent capsule (Ice Dark / Deep Teal Light)
+                capColor = mFunctionalAccentColor;
             } else if (key.getBackgroundType() == Key.BACKGROUND_TYPE_SPACEBAR) {
                 capColor = mColors.get(ColorType.SPACE_BAR_BACKGROUND);
-            } else if (isFunctionalTintedKey(key)) {
+            } else if (isModifier) {
                 capColor = mColors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND);
             } else {
                 capColor = mColors.get(ColorType.KEY_BACKGROUND);
             }
+
             mKeyCapPaint.setStyle(Paint.Style.FILL);
-            final float lip = Math.max(1.5f, 1.6f * density);
+            final float lip = Math.max(1.5f, 1.75f * density);
             final float rimInset = 0.5f * mKeyRimPaint.getStrokeWidth();
-            if (mIsDarkBackground) {
-                if (!key.isPressed()) {
-                    // Distinct physical drop-lip + elevated cap + crisp HIG top specular rim
-                    mKeyCapPaint.setColor(0x90000000);
-                    mKeyCapRect.set(0f, lip, keyWidth, keyHeight);
-                    canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+            final float capTop = key.isPressed() ? top + lip * 0.72f : top;
+            final float capBottom = key.isPressed() ? bottom : Math.max(capTop + mDp1, bottom - lip);
 
-                    mKeyCapPaint.setColor(capColor);
-                    mKeyCapRect.set(0f, 0f, keyWidth, Math.max(dp1, keyHeight - lip));
-                    canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+            if (!key.isPressed()) {
+                // 1. Physical drop-lip shadow underneath floating glass keycap
+                mKeyCapPaint.setShader(null);
+                mKeyCapPaint.setColor(mIsDarkBackground ? 0xB8000000 : 0x2E000000);
+                mKeyCapRect.set(left, top + lip, right, bottom);
+                canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
 
-                    mKeyRimPaint.setColor(capsLocked ? 0x38080808 : 0x26F2F2F0);
-                    mKeyCapRect.inset(rimInset, rimInset);
-                    canvas.drawRoundRect(mKeyCapRect, Math.max(0f, radius - rimInset), Math.max(0f, radius - rimInset), mKeyRimPaint);
+                // 2. Smooth continuous vertical optical Liquid Glass gradient (cached, zero per-frame alloc)
+                final float capH = Math.max(mDp1, capBottom - capTop);
+                final int topGlassColor;
+                final int bottomGlassColor;
+                if (isActionKey) {
+                    topGlassColor = ColorUtils.blendARGB(capColor, Color.WHITE, mIsDarkBackground ? 0.16f : 0.14f);
+                    bottomGlassColor = ColorUtils.blendARGB(capColor, Color.BLACK, 0.06f);
+                } else if (mIsDarkBackground) {
+                    topGlassColor = ColorUtils.blendARGB(capColor, Color.WHITE, shiftActive ? 0.04f : (isModifier ? 0.07f : 0.10f));
+                    bottomGlassColor = ColorUtils.blendARGB(capColor, Color.BLACK, shiftActive ? 0.06f : 0.08f);
                 } else {
-                    final int finalColor = capsLocked
-                            ? capColor
-                            : ColorUtils.blendARGB(capColor, Color.WHITE, 0.22f);
-                    mKeyCapPaint.setColor(finalColor);
-                    mKeyCapRect.set(0f, lip * 0.75f, keyWidth, keyHeight);
-                    canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+                    topGlassColor = ColorUtils.blendARGB(capColor, Color.WHITE, isModifier ? 0.24f : 0.12f);
+                    bottomGlassColor = ColorUtils.blendARGB(capColor, Color.BLACK, isModifier ? 0.04f : 0.025f);
                 }
-            } else if (!key.isPressed()) {
-                mKeyCapPaint.setColor(0x38000000);
-                mKeyCapRect.set(0f, lip, keyWidth, keyHeight);
-                canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
-
+                final int hBucket = Math.round(capH);
+                final long shaderKey = (((long) capColor) << 20) ^ ((long) hBucket << 4) ^ (isActionKey ? 1L : 0L) ^ (shiftActive ? 2L : 0L) ^ (isModifier ? 4L : 0L);
+                LinearGradient glassGrad = mGlassShaderCache.get(shaderKey);
+                if (glassGrad == null) {
+                    if (mGlassShaderCache.size() > 24) mGlassShaderCache.clear();
+                    glassGrad = new LinearGradient(0f, capTop, 0f, capBottom, topGlassColor, bottomGlassColor, Shader.TileMode.CLAMP);
+                    mGlassShaderCache.put(shaderKey, glassGrad);
+                }
+                mKeyCapPaint.setShader(glassGrad);
                 mKeyCapPaint.setColor(capColor);
-                mKeyCapRect.set(0f, 0f, keyWidth, Math.max(dp1, keyHeight - lip));
+                mKeyCapRect.set(left, capTop, right, capBottom);
                 canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+                mKeyCapPaint.setShader(null);
 
-                mKeyRimPaint.setColor(0x1C080808);
+                // 3. Luminous specular glass rim
+                final int rimColor = isActionKey
+                        ? (mIsDarkBackground ? 0x72FFFFFF : 0x48FFFFFF)
+                        : (mIsDarkBackground
+                                ? (shiftActive ? 0x55FFFFFF : (isModifier ? 0x20F2F2F0 : 0x34F2F2F0))
+                                : (isModifier ? 0x20080808 : 0xD8FFFFFF));
+                mKeyRimPaint.setColor(rimColor);
                 mKeyCapRect.inset(rimInset, rimInset);
                 canvas.drawRoundRect(mKeyCapRect, Math.max(0f, radius - rimInset), Math.max(0f, radius - rimInset), mKeyRimPaint);
             } else {
-                final int pressedColor = capsLocked
-                        ? capColor
-                        : ColorUtils.blendARGB(capColor, Color.BLACK, 0.12f);
+                // Pressed Liquid Glass state: tactile inward depression + intensified refractive edge
+                mKeyCapPaint.setShader(null);
+                final int pressedColor;
+                if (shiftActive) {
+                    pressedColor = ColorUtils.blendARGB(capColor, Color.BLACK, 0.12f);
+                } else if (mIsDarkBackground) {
+                    pressedColor = ColorUtils.blendARGB(capColor, Color.WHITE, isActionKey ? 0.20f : 0.28f);
+                } else {
+                    pressedColor = ColorUtils.blendARGB(capColor, Color.BLACK, isActionKey ? 0.16f : 0.11f);
+                }
                 mKeyCapPaint.setColor(pressedColor);
-                mKeyCapRect.set(0f, lip * 0.75f, keyWidth, keyHeight);
+                mKeyCapRect.set(left, capTop, right, capBottom);
                 canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
+
+                mKeyRimPaint.setColor(mIsDarkBackground ? 0x52F2F2F0 : 0x2A080808);
+                mKeyCapRect.inset(rimInset, rimInset);
+                canvas.drawRoundRect(mKeyCapRect, Math.max(0f, radius - rimInset), Math.max(0f, radius - rimInset), mKeyRimPaint);
             }
-            // Crisp Caps Lock bottom bar indicator inside active Shift keycap
+
+            // Crisp Caps Lock indicator bar centered under the Shift arrow
             if (capsLocked) {
-                final float barW = Math.min(keyWidth * 0.34f, 16f * density);
+                final float barW = Math.min(drawW * 0.30f, 15f * density);
                 final float barH = Math.max(2f, 2f * density);
-                final float cx = keyWidth * 0.5f;
-                final float cy = keyHeight - 6f * density;
-                mKeyCapPaint.setColor(mIsDarkBackground ? 0xFF080808 : 0xFFF2F2F0);
+                final float cx = (left + right) * 0.5f;
+                final float cy = capBottom - 5.5f * density;
+                mKeyCapPaint.setColor(0xFF080808);
                 mKeyCapRect.set(cx - barW * 0.5f, cy - barH * 0.5f, cx + barW * 0.5f, cy + barH * 0.5f);
                 canvas.drawRoundRect(mKeyCapRect, barH * 0.5f, barH * 0.5f, mKeyCapPaint);
             }
@@ -592,8 +634,8 @@ public class KeyboardView extends View {
         final int keyWidth = key.getDrawWidth();
         final int keyHeight = key.getHeight();
         final boolean taskCap = isTaskRoundedMainKeyView();
-        final float dp1 = (taskCap && !mIsDarkBackground) ? mDp1 : 0f;
-        final float pressOffsetY = (taskCap && !mIsDarkBackground && key.isPressed()) ? dp1 : 0f;
+        final float dp1 = taskCap ? mDp1 : 0f;
+        final float pressOffsetY = (taskCap && key.isPressed()) ? 1.2f * mDensity : 0f;
         final float centerX = keyWidth * 0.5f;
         final float centerY = (keyHeight - dp1) * 0.5f + pressOffsetY;
 
@@ -645,13 +687,15 @@ public class KeyboardView extends View {
 
             if (key.isEnabled()) {
                 if (StringUtilsKt.isEmoji(label))
-                    paint.setColor(key.selectTextColor(params) | 0xFF000000); // ignore alpha for emojis (though actually color isn't applied anyway and we could just set white)
+                    paint.setColor(key.selectTextColor(params) | 0xFF000000);
                 else if (taskCap && isShiftActiveOnKeyboard(key, keyboard))
-                    paint.setColor(isAlphabetCapsLocked(keyboard) ? mCachedShiftIconColor : Color.rgb(0xF2, 0xF2, 0xF0));
+                    paint.setColor(mCachedShiftIconColor);
+                else if (taskCap && key.hasActionKeyBackground())
+                    paint.setColor(mActionGlyphColor);
                 else if (taskCap && isFunctionalTintedKey(key))
-                    paint.setColor(mFunctionalAccentColor);
+                    paint.setColor(mPrimaryGlyphColor);
                 else if (key.hasActionKeyBackground())
-                    paint.setColor((taskCap && mIsDarkBackground) ? mFunctionalAccentColor : mColors.get(ColorType.ACTION_KEY_ICON));
+                    paint.setColor(mColors.get(ColorType.ACTION_KEY_ICON));
                 else if (this instanceof EmojiPageKeyboardView)
                     paint.setColor(mColors.get(ColorType.EMOJI_KEY_TEXT));
                 else if (this instanceof PopupKeysKeyboardView)
@@ -682,8 +726,11 @@ public class KeyboardView extends View {
                         : key.getHintIcon(keyboard.mIconsSet, params.mAnimAlpha);
         if (hintLabel != null && mShowsHints) {
             paint.setTextSize(key.selectHintTextSize(params) * mHintFontSizeMultiplier);
-            paint.setColor(key.selectHintTextColor(params));
-            paint.setTypeface(KeyboardTypeface.resolve(hintLabel, Typeface.DEFAULT_BOLD));
+            final int hintBaseColor = key.selectHintTextColor(params);
+            paint.setColor(taskCap
+                    ? ColorUtils.setAlphaComponent(hintBaseColor, mIsDarkBackground ? 156 : 168)
+                    : hintBaseColor);
+            paint.setTypeface(KeyboardTypeface.resolve(hintLabel, taskCap ? Typeface.DEFAULT : Typeface.DEFAULT_BOLD));
             blendAlpha(paint, params.mAnimAlpha);
             final float labelCharHeight = TypefaceUtils.getReferenceCharHeight(paint);
             final float labelCharWidth = TypefaceUtils.getReferenceCharWidth(paint);
@@ -711,12 +758,10 @@ public class KeyboardView extends View {
                 hintBaseline = -mFontMetrics.top;
                 paint.setTextAlign(Align.CENTER);
             } else if (taskCap && !isFunctionalKeyAndRoundedStyle) {
-                final float minHintPx = 10.5f * mDensity;
-                if (paint.getTextSize() < minHintPx) {
-                    paint.setTextSize(minHintPx);
-                }
-                hintX = keyWidth - 5f * mDensity;
-                hintBaseline = 4f * mDensity - paint.ascent();
+                final float targetHintPx = 9.5f * mDensity;
+                paint.setTextSize(Math.min(paint.getTextSize(), targetHintPx));
+                hintX = keyWidth - 6f * mDensity;
+                hintBaseline = 4.5f * mDensity - paint.ascent();
                 paint.setTextAlign(Align.RIGHT);
             } else { // key.hasHintLetter()
                 // The hint letter is placed at top-right corner of the key. Used mainly on phone.
@@ -869,29 +914,16 @@ public class KeyboardView extends View {
 
     private void setKeyIconColor(Key key, Drawable icon, Keyboard keyboard) {
         if (isTaskRoundedMainKeyView()) {
-            if (isShiftActiveOnKeyboard(key, keyboard)) {
-                if (isAlphabetCapsLocked(keyboard) && mShiftActiveIconColorFilter != null) {
-                    icon.setColorFilter(mShiftActiveIconColorFilter);
-                    return;
-                }
-                if (mWhiteIconFilter != null) {
-                    icon.setColorFilter(mWhiteIconFilter);
-                    return;
-                }
-            }
-            if (key.hasActionKeyBackground()) {
-                if (mIsDarkBackground && mFunctionalAccentFilter != null) {
-                    icon.setColorFilter(mFunctionalAccentFilter);
-                } else {
-                    mColors.setColor(icon, ColorType.ACTION_KEY_ICON);
-                }
+            if (isShiftActiveOnKeyboard(key, keyboard) && mShiftActiveIconColorFilter != null) {
+                icon.setColorFilter(mShiftActiveIconColorFilter);
                 return;
             }
-            if (key.getBackgroundType() != Key.BACKGROUND_TYPE_NORMAL
-                    && key.getCode() != Constants.CODE_SPACE
-                    && key.getCode() != KeyCode.ZWNJ
-                    && mFunctionalAccentFilter != null) {
-                icon.setColorFilter(mFunctionalAccentFilter);
+            if (key.hasActionKeyBackground() && mActionIconColorFilter != null) {
+                icon.setColorFilter(mActionIconColorFilter);
+                return;
+            }
+            if (mPrimaryGlyphIconFilter != null) {
+                icon.setColorFilter(mPrimaryGlyphIconFilter);
                 return;
             }
         }

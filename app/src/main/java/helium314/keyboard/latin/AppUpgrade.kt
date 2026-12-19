@@ -53,6 +53,16 @@ import kotlin.collections.set
 
 fun checkVersionUpgrade(context: Context) {
     val prefs = context.prefs()
+    if (!prefs.getBoolean("pref_task_hig_glass_kbd_v42", false)) {
+        prefs.edit {
+            putString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_ROUNDED)
+            putBoolean(Settings.PREF_THEME_KEY_BORDERS, true)
+            putString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_TAL_LIGHT)
+            putString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.THEME_TAL_DARK)
+            putBoolean(Settings.PREF_THEME_DAY_NIGHT, true)
+            putBoolean("pref_task_hig_glass_kbd_v42", true)
+        }
+    }
     val oldVersion = prefs.getInt(Settings.PREF_VERSION_CODE, 0)
     if (oldVersion != BuildConfig.VERSION_CODE)
         AppUpgrade.onUpgrade(context)

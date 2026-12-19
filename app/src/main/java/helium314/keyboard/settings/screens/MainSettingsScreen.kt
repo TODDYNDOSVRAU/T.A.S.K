@@ -535,13 +535,22 @@ fun MainSettingsScreen(
                             val themes = remember {
                                 listOf(
                                     MiniThemeSpec(
-                                        title = "T.A.L. Dark",
-                                        subtitle = "OLED · Ice",
+                                        title = "Liquid Dark",
+                                        subtitle = "Vidro · Ice",
                                         key = KeyboardTheme.THEME_TAL_DARK,
-                                        canvas = Color(0xFF080808),
-                                        keyCap = Color(0xFF24292C),
-                                        funcCap = Color(0xFF0A4E52),
+                                        canvas = Color(0xFF111113),
+                                        keyCap = Color(0xFF343437),
+                                        funcCap = Color(0xFF212124),
                                         actionCap = Color(0xFF7EE3EA)
+                                    ),
+                                    MiniThemeSpec(
+                                        title = "Liquid Light",
+                                        subtitle = "Vidro · Teal",
+                                        key = KeyboardTheme.THEME_TAL_LIGHT,
+                                        canvas = Color(0xFFE5E5E2),
+                                        keyCap = Color(0xFFFFFFFF),
+                                        funcCap = Color(0xFFD0D0CC),
+                                        actionCap = Color(0xFF0D6C74)
                                     ),
                                     MiniThemeSpec(
                                         title = "Esmeralda",
@@ -550,16 +559,7 @@ fun MainSettingsScreen(
                                         canvas = Color(0xFF000000),
                                         keyCap = Color(0xFF2B3135),
                                         funcCap = Color(0xFF084D3D),
-                                        actionCap = Color(0xFF084D3D)
-                                    ),
-                                    MiniThemeSpec(
-                                        title = "T.A.L. Light",
-                                        subtitle = "Claro · Teal",
-                                        key = KeyboardTheme.THEME_TAL_LIGHT,
-                                        canvas = Color(0xFFF2F2F0),
-                                        keyCap = Color(0xFFFFFFFF),
-                                        funcCap = Color(0xFFD4EAEB),
-                                        actionCap = Color(0xFF0D6C74)
+                                        actionCap = Color(0xFFA3F0D6)
                                     ),
                                     MiniThemeSpec(
                                         title = "Dinâmico",

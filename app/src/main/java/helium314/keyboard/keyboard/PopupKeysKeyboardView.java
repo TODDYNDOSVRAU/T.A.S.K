@@ -97,6 +97,26 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
     @Override
     public void setKeyboard(@NonNull final Keyboard keyboard) {
         super.setKeyboard(keyboard);
+        final float density = getResources().getDisplayMetrics().density;
+        final int baseBg = helium314.keyboard.latin.settings.Settings.getValues().mColors
+                .get(helium314.keyboard.latin.common.ColorType.KEY_BACKGROUND);
+        final boolean isDark = androidx.core.graphics.ColorUtils.calculateLuminance(baseBg) < 0.5;
+        final int topGlass = isDark
+                ? androidx.core.graphics.ColorUtils.blendARGB(baseBg, android.graphics.Color.WHITE, 0.14f)
+                : 0xFFFFFFFF;
+        final int bottomGlass = isDark ? baseBg : 0xFFF2F2F0;
+        final android.graphics.drawable.GradientDrawable glassPanel =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{topGlass, bottomGlass});
+        glassPanel.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        glassPanel.setCornerRadius(18f * density);
+        glassPanel.setStroke(
+                Math.max(1, Math.round(1f * density)),
+                isDark ? 0x44F2F2F0 : 0x22080808
+        );
+        setBackground(glassPanel);
+        setElevation(10f * density);
         mKeyDetector.setKeyboard(
                 keyboard, -getPaddingLeft(), -getPaddingTop() + getVerticalCorrection());
         if (AccessibilityUtils.Companion.getInstance().isAccessibilityEnabled()) {
