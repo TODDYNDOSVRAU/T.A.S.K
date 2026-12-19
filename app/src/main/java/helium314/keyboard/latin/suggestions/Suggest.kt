@@ -130,6 +130,27 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             suggestionsContainer.sortByDescending { it.score }
         }
 
+        if (!resultsArePredictions && typedWordString.length >= 2) {
+            val learnedMatches = com.tal.task.TaskHitboxBridge.getLearnedWordMatches(typedWordString, 2)
+            learnedMatches.forEachIndexed { idx, learned ->
+                if (suggestionsContainer.none { it.word.equals(learned, ignoreCase = true) }) {
+                    val insertPos = if (learned.equals(typedWordString, ignoreCase = true)) 0 else suggestionsContainer.size.coerceAtMost(1)
+                    suggestionsContainer.add(
+                        insertPos,
+                        SuggestedWordInfo(
+                            learned,
+                            "",
+                            165 - idx * 5,
+                            SuggestedWordInfo.KIND_PREDICTION,
+                            Dictionary.DICTIONARY_USER_TYPED,
+                            SuggestedWordInfo.NOT_AN_INDEX,
+                            SuggestedWordInfo.NOT_A_CONFIDENCE
+                        )
+                    )
+                }
+            }
+        }
+
         capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)
         val capitalizedTypedWord = capitalize(typedWordString, capsMode, mDictionaryFacilitator.mainLocale)
 
@@ -218,6 +239,10 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     ): Pair<Boolean, Boolean> {
         val consideredWord = typedWordString.dropLast(trailingSingleQuotesCount)
         val firstAndTypedEmptyInfos by lazy { getEmptyWordSuggestions() }
+        val isShieldedByUser = com.tal.task.TaskHitboxBridge.shouldBlockAutoCorrection(consideredWord)
+        if (isShieldedByUser) {
+            return false to false
+        }
 
         val scoreLimit = Settings.getValues().mScoreLimitForAutocorrect
         // We allow auto-correction if whitelisting is not required or the word is whitelisted,
@@ -257,7 +282,9 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             || wordComposer.hasDigits() // If the word has digits, we never auto-correct because it's likely the word was type with a lot of care // todo: but what if user touched the number row?
             || (wordComposer.isMostlyCaps && !wordComposer.isAllUpperCase) // If the word is mostly caps, we never auto-correct because this is almost certainly intentional
             || wordComposer.isResumed // We never auto-correct when suggestions are resumed because it would be unexpected
-            || com.tal.task.TaskHitboxBridge.shouldBlockAutoCorrection(consideredWord)
+            || (firstSuggestionInContainer?.sourceDict === Dictionary.DICTIONARY_USER_TYPED
+                && firstSuggestionInContainer.isKindOf(SuggestedWordInfo.KIND_PREDICTION)
+                && firstSuggestionInContainer.word.length > consideredWord.length)
             // If we don't have a main dictionary, we never want to auto-correct. The reason
             // for this is, the user may have a contact whose name happens to match a valid
             // word in their language, and it will unexpectedly auto-correct. For example, if

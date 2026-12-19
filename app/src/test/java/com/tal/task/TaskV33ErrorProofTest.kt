@@ -154,20 +154,14 @@ class TaskV33ErrorProofTest {
     }
 
     @Test
-    fun autocorrectRevertShieldBlocksAfterTwoReverts() {
+    fun autocorrectRevertShieldBlocksAfterFirstRevert() {
         setupFreshKeyboard()
         assertFalse(TaskHitboxBridge.shouldBlockAutoCorrection("vc"))
 
         TaskHitboxBridge.onAutocorrectReverted("vc", "você")
-        assertFalse(
-            TaskHitboxBridge.shouldBlockAutoCorrection("vc"),
-            "Single revert must not prematurely shield"
-        )
-
-        TaskHitboxBridge.onAutocorrectReverted("vc", "você")
         assertTrue(
             TaskHitboxBridge.shouldBlockAutoCorrection("vc"),
-            "Second revert must activate Autocorrect Revert Shield for 'vc'"
+            "First revert must immediately activate Autocorrect Revert Shield for 'vc'"
         )
         assertFalse(TaskHitboxBridge.shouldBlockAutoCorrection("casa"))
     }
@@ -316,17 +310,14 @@ class TaskV33ErrorProofTest {
     }
 
     @Test
-    fun verbatimWordPreferredContributesToRevertShield() {
+    fun verbatimWordPreferredImmediatelyActivatesRevertShield() {
         setupFreshKeyboard()
         assertFalse(TaskHitboxBridge.shouldBlockAutoCorrection("tarkas"))
 
         TaskHitboxBridge.onVerbatimWordPreferred("tarkas")
-        assertFalse(TaskHitboxBridge.shouldBlockAutoCorrection("tarkas"))
-
-        TaskHitboxBridge.onAutocorrectReverted("tarkas", "tarjas")
         assertTrue(
             TaskHitboxBridge.shouldBlockAutoCorrection("tarkas"),
-            "1 manual verbatim pick + 1 autocorrect revert must activate revert shield"
+            "1 manual verbatim pick must immediately activate revert shield"
         )
     }
 

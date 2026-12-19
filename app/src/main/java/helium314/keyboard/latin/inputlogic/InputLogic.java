@@ -342,11 +342,18 @@ public final class InputLogic {
             return inputTransaction;
         }
 
-        if (mWordComposer.isComposingWord() && !mWordComposer.isBatchMode()
-                && suggestionInfo.isKindOf(SuggestedWordInfo.KIND_TYPED)) {
-            final SuggestedWordInfo autoCorr = mWordComposer.getAutoCorrectionOrNull();
-            if (autoCorr != null && !suggestion.equals(autoCorr.getWord())) {
-                com.tal.task.TaskHitboxBridge.onVerbatimWordPreferred(suggestion);
+        if (mWordComposer.isComposingWord() && !mWordComposer.isBatchMode()) {
+            final String composedTyped = mWordComposer.getTypedWord();
+            if (suggestionInfo.isKindOf(SuggestedWordInfo.KIND_TYPED)) {
+                final SuggestedWordInfo autoCorr = mWordComposer.getAutoCorrectionOrNull();
+                if (autoCorr != null && !suggestion.equals(autoCorr.getWord())) {
+                    com.tal.task.TaskHitboxBridge.onVerbatimWordPreferred(suggestion);
+                    learnRevertedUserWord(suggestion, settingsValues,
+                            mConnection.getNgramContextFromNthPreviousWord(settingsValues.mSpacingAndPunctuations, 2));
+                }
+            } else if (!TextUtils.isEmpty(composedTyped) && !composedTyped.equalsIgnoreCase(suggestion)) {
+                // User explicitly chose a correction over a previously shielded typo -> unshield it
+                com.tal.task.TaskHitboxBridge.onCorrectionExplicitlyAccepted(composedTyped);
             }
         }
         commitChosenWord(settingsValues, suggestion, suggestionInfo, LastComposedWord.COMMIT_TYPE_MANUAL_PICK, LastComposedWord.NOT_A_SEPARATOR);
@@ -1468,9 +1475,26 @@ public final class InputLogic {
     }
 
     void unlearnWord(String word, SettingsValues settingsValues, DictionaryFacilitator.UnlearnEvent event) {
+        if (event == DictionaryFacilitator.UnlearnEvent.BACKSPACE && !TextUtils.isEmpty(word)) {
+            com.tal.task.TaskHitboxBridge.onCommittedWordDeleted(word);
+        }
         NgramContext ngramContext = mConnection.getNgramContextFromNthPreviousWord(settingsValues.mSpacingAndPunctuations, 2);
         long timeStampInSeconds = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis());
         mDictionaryFacilitator.unlearnFromUserHistory(word, ngramContext, timeStampInSeconds, event);
+    }
+
+    private void learnRevertedUserWord(final CharSequence rawWord, final SettingsValues settingsValues,
+            @NonNull final NgramContext ngramContext) {
+        if (TextUtils.isEmpty(rawWord) || settingsValues.mIncognitoModeEnabled || !settingsValues.needsToLookupSuggestions()) {
+            return;
+        }
+        final String cleaned = StringUtilsKt.stripTrailingSeparatorsAndConnectors(
+                rawWord.toString(), settingsValues.mSpacingAndPunctuations).trim();
+        if (cleaned.length() < 2) {
+            return;
+        }
+        final long timeStampInSeconds = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis());
+        mDictionaryFacilitator.learnUserWordImmediately(cleaned, ngramContext, timeStampInSeconds);
     }
 
     /**
@@ -1920,6 +1944,11 @@ public final class InputLogic {
         if (!TextUtils.isEmpty(committedWord)) {
             unlearnWord(committedWordString, inputTransaction.getSettingsValues(), DictionaryFacilitator.UnlearnEvent.REVERT);
             com.tal.task.TaskHitboxBridge.onAutocorrectReverted(originallyTypedWord, committedWordString);
+            if (!TextUtils.isEmpty(originallyTypedWord)
+                    && !originallyTypedWord.toString().equalsIgnoreCase(committedWordString)) {
+                learnRevertedUserWord(originallyTypedWord, inputTransaction.getSettingsValues(),
+                        mLastComposedWord.mNgramContext != null ? mLastComposedWord.mNgramContext : NgramContext.BEGINNING_OF_SENTENCE);
+            }
         }
         final String stringToCommit = originallyTypedWord +
                 (usePhantomSpace ? "" : separatorString);

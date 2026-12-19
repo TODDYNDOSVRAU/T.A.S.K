@@ -112,6 +112,10 @@ object TaskHitboxBridge {
     private const val KEY_BLOCKED_REVERTS = "blocked_reverts"
     private const val KEY_CONF_PAIRS = "conf_pairs"
     private const val KEY_REVERT_HASHES = "revert_hashes"
+    private const val KEY_LEARNED_WORDS = "learned_words"
+    private const val REVERT_SHIELD_THRESHOLD = 1
+    private const val MAX_LEARNED_WORDS = 256
+    private const val RECENT_AUTO_WINDOW_MS = 25_000L
 
     private const val PROTECTED_CORE_RATIO = 0.52f
     private const val RAW_CORE_LOCK_RATIO = 0.44f
@@ -542,8 +546,14 @@ object TaskHitboxBridge {
     @Volatile private var lastAlphaTapTimeMs = 0L
     @Volatile private var learningDirty = false
 
-    // Privacy-preserving 64-bit FNV-1a autocorrect revert shield (NEVER stores plaintext)
+    // Offline 1-correction personal vocabulary & revert shield (gated strictly by learningAllowedForField)
     private val revertShieldCounts = HashMap<Long, Int>(64)
+    private val learnedCustomWords = LinkedHashMap<Long, String>(64)
+    private var recentAutoTyped = ""
+    private var recentAutoTypedHash = 0L
+    private var recentAutoCommittedHash = 0L
+    private var recentAutoTimeMs = 0L
+    private var recentAutoErased = false
 
     // Probability fusion arrays (protected by stateLock)
     private val trieProbs = FloatArray(26)
@@ -669,8 +679,24 @@ object TaskHitboxBridge {
                         if (sep > 0) {
                             val h = entry.substring(0, sep).toLongOrNull(16)
                             val c = entry.substring(sep + 1).toIntOrNull()
-                            if (h != null && c != null && c > 0 && revertShieldCounts.size < 128) {
+                            if (h != null && c != null && c > 0 && revertShieldCounts.size < MAX_LEARNED_WORDS) {
                                 revertShieldCounts[h] = c
+                            }
+                        }
+                    }
+                }
+                learnedCustomWords.clear()
+                val learnedRaw = prefs.getString(KEY_LEARNED_WORDS, "") ?: ""
+                if (learnedRaw.isNotEmpty()) {
+                    for (entry in learnedRaw.split('\n')) {
+                        val trimmed = entry.trim()
+                        if (isLearnableUserWord(trimmed) && learnedCustomWords.size < MAX_LEARNED_WORDS) {
+                            val h = fnv1aFolded(trimmed)
+                            if (h != 0L) {
+                                learnedCustomWords[h] = trimmed
+                                if ((revertShieldCounts[h] ?: 0) < REVERT_SHIELD_THRESHOLD) {
+                                    revertShieldCounts[h] = REVERT_SHIELD_THRESHOLD
+                                }
                             }
                         }
                     }
@@ -863,6 +889,12 @@ object TaskHitboxBridge {
             keySamples.fill(0)
             keyConfusion.fill(0f)
             revertShieldCounts.clear()
+            learnedCustomWords.clear()
+            recentAutoTyped = ""
+            recentAutoTypedHash = 0L
+            recentAutoCommittedHash = 0L
+            recentAutoTimeMs = 0L
+            recentAutoErased = false
             wordTapLen = 0
             deletedStackLen = 0
             lastAutoCommitValid = false
@@ -881,6 +913,7 @@ object TaskHitboxBridge {
         editor.putInt(KEY_BLOCKED_REVERTS, 0)
         editor.remove(KEY_CONF_PAIRS)
         editor.remove(KEY_REVERT_HASHES)
+        editor.remove(KEY_LEARNED_WORDS)
         synchronized(stateLock) {
             for (r in 0 until 4) {
                 editor.putFloat("rbx_$r", rowBiasX[r])
@@ -913,7 +946,8 @@ object TaskHitboxBridge {
         val keyConfusion: FloatArray,
         val learnedCorrectionPairs: Int,
         val blockedAutocorrectReverts: Int,
-        val revertShieldCounts: Map<Long, Int>
+        val revertShieldCounts: Map<Long, Int>,
+        val learnedCustomWords: Map<Long, String> = emptyMap()
     )
 
     @JvmStatic
@@ -933,7 +967,8 @@ object TaskHitboxBridge {
                 keyConfusion = keyConfusion.copyOf(),
                 learnedCorrectionPairs = learnedCorrectionPairs,
                 blockedAutocorrectReverts = blockedAutocorrectReverts,
-                revertShieldCounts = HashMap(revertShieldCounts)
+                revertShieldCounts = HashMap(revertShieldCounts),
+                learnedCustomWords = LinkedHashMap(learnedCustomWords)
             )
         }
     }
@@ -961,6 +996,8 @@ object TaskHitboxBridge {
             }
             revertShieldCounts.clear()
             revertShieldCounts.putAll(snapshot.revertShieldCounts)
+            learnedCustomWords.clear()
+            learnedCustomWords.putAll(snapshot.learnedCustomWords)
             calibrationSamples = snapshot.samples.coerceAtLeast(0)
             learnedCorrectionPairs = snapshot.learnedCorrectionPairs.coerceAtLeast(0)
             blockedAutocorrectReverts = snapshot.blockedAutocorrectReverts.coerceAtLeast(0)
@@ -1168,7 +1205,7 @@ object TaskHitboxBridge {
             }
             ranked.sortByDescending { it.second }
             val summary = if (ranked.isEmpty()) "Aguardando amostras" else ranked.take(3).joinToString(" · ") { it.first }
-            val activeShields = revertShieldCounts.count { it.value >= 2 }
+            val activeShields = revertShieldCounts.count { it.value >= REVERT_SHIELD_THRESHOLD }
 
             return LiveTelemetry(
                 totalTaps = totalTaps,
@@ -1218,6 +1255,11 @@ object TaskHitboxBridge {
             wordTapLen = 0
             deletedStackLen = 0
             lastAutoCommitValid = false
+            recentAutoTyped = ""
+            recentAutoTypedHash = 0L
+            recentAutoCommittedHash = 0L
+            recentAutoTimeMs = 0L
+            recentAutoErased = false
             lastAlphaTapTimeMs = 0L
             lastBeforePrefixHash = 0L
             lastBeforePrefixLen = -1
@@ -2630,6 +2672,25 @@ object TaskHitboxBridge {
             val tapCount = wordTapLen
             wordTapLen = 0
             deletedStackLen = 0
+
+            // Track any recent autocorrection (including different-length overrides like "vc"->"você")
+            // so manual Backspace erase + retype also learns the user's intended word on the very first time.
+            if (learningAllowedForField &&
+                typedWord != null && committedWord != null &&
+                !typedWord.toString().equals(committedWord.toString(), ignoreCase = true)
+            ) {
+                val cleanedTyped = cleanUserWord(typedWord)
+                val typedH = if (isLearnableUserWord(cleanedTyped)) fnv1aFolded(cleanedTyped) else 0L
+                val commH = fnv1aFolded(committedWord)
+                if (typedH != 0L && commH != 0L && typedH != commH) {
+                    recentAutoTyped = cleanedTyped
+                    recentAutoTypedHash = typedH
+                    recentAutoCommittedHash = commH
+                    recentAutoTimeMs = System.currentTimeMillis()
+                    recentAutoErased = false
+                }
+            }
+
             if (!adaptiveThumbEnabled || !dynamicAllowedForField || !learningAllowedForField ||
                 typedWord == null || committedWord == null ||
                 typedWord.length != committedWord.length ||
@@ -2705,8 +2766,25 @@ object TaskHitboxBridge {
         }
     }
 
-    private fun incrementRevertShieldLocked(hash: Long) {
-        if (revertShieldCounts.size >= 128 && !revertShieldCounts.containsKey(hash)) {
+    private fun cleanUserWord(cs: CharSequence): String {
+        val trimmed = cs.toString().trim()
+        if (trimmed.isEmpty()) return ""
+        return trimmed.replace('\n', ' ').replace('\r', ' ').trim()
+    }
+
+    private fun isLearnableUserWord(word: String): Boolean {
+        if (word.length !in 2..32) return false
+        var letterCount = 0
+        for (i in 0 until word.length) {
+            val c = word[i]
+            if (c.isWhitespace()) return false
+            if (Character.isLetter(c)) letterCount++
+        }
+        return letterCount >= 2
+    }
+
+    private fun incrementRevertShieldLocked(hash: Long, originalWord: String? = null) {
+        if (revertShieldCounts.size >= MAX_LEARNED_WORDS && !revertShieldCounts.containsKey(hash)) {
             var minKey: Long? = null
             var minVal = Int.MAX_VALUE
             for ((k, v) in revertShieldCounts) {
@@ -2715,29 +2793,87 @@ object TaskHitboxBridge {
                     minKey = k
                 }
             }
-            if (minKey != null) revertShieldCounts.remove(minKey)
+            if (minKey != null) {
+                revertShieldCounts.remove(minKey)
+                learnedCustomWords.remove(minKey)
+            }
         }
         revertShieldCounts[hash] = (revertShieldCounts[hash] ?: 0) + 1
+        if (originalWord != null && isLearnableUserWord(originalWord)) {
+            if (learnedCustomWords.size >= MAX_LEARNED_WORDS && !learnedCustomWords.containsKey(hash)) {
+                val oldestKey = learnedCustomWords.keys.firstOrNull()
+                if (oldestKey != null) learnedCustomWords.remove(oldestKey)
+            }
+            // Refresh insertion order so most recently confirmed casing & word stay fresh
+            learnedCustomWords.remove(hash)
+            learnedCustomWords[hash] = originalWord
+        }
     }
 
     /**
      * Records an explicit tap on the verbatim typed word when autocorrection offered a different
-     * override, allowing intentional slang/names to build revert-shield protection cleanly.
+     * override, immediately learning the user's word on the very first confirmation.
      */
     @JvmStatic
     fun onVerbatimWordPreferred(word: CharSequence?) {
         if (!learningAllowedForField || word.isNullOrBlank()) return
-        val h = fnv1aFolded(word)
+        val cleaned = cleanUserWord(word)
+        if (!isLearnableUserWord(cleaned)) return
+        val h = fnv1aFolded(cleaned)
         if (h == 0L) return
         synchronized(stateLock) {
-            incrementRevertShieldLocked(h)
-            learningDirty = true
+            incrementRevertShieldLocked(h, cleaned)
+            recentAutoTyped = ""
+            recentAutoErased = false
+            learningDirty = false
+        }
+        persistLearningProfileAsync(appContextRef)
+    }
+
+    /**
+     * Notifies that a previously committed word is being manually erased with Backspace.
+     * If it matches a recent autocorrection (e.g. erasing "REAL" after typing "RAEL"),
+     * arms instant learning when the user retypes the intended word.
+     */
+    @JvmStatic
+    fun onCommittedWordDeleted(deletedWord: CharSequence?) {
+        if (!learningAllowedForField || deletedWord.isNullOrBlank()) return
+        val h = fnv1aFolded(deletedWord)
+        if (h == 0L) return
+        val nowMs = System.currentTimeMillis()
+        synchronized(stateLock) {
+            if (recentAutoCommittedHash != 0L &&
+                h == recentAutoCommittedHash &&
+                (nowMs - recentAutoTimeMs) <= RECENT_AUTO_WINDOW_MS
+            ) {
+                recentAutoErased = true
+            }
         }
     }
 
     /**
-     * Records a Backspace-undo of an unwanted autocorrection as a 64-bit hash and rolls back
-     * any poisoned per-key directional update written by that immediately reverted commit.
+     * Bidirectional malleability: if the user later explicitly picks a suggested correction from
+     * the strip over a previously shielded typo, clear the shield for that typo cleanly.
+     */
+    @JvmStatic
+    fun onCorrectionExplicitlyAccepted(typedWord: CharSequence?) {
+        if (typedWord.isNullOrBlank()) return
+        val h = fnv1aFolded(typedWord)
+        if (h == 0L) return
+        val removed: Boolean
+        synchronized(stateLock) {
+            val hadShield = revertShieldCounts.remove(h) != null
+            val hadWord = learnedCustomWords.remove(h) != null
+            removed = hadShield || hadWord
+        }
+        if (removed) {
+            persistLearningProfileAsync(appContextRef)
+        }
+    }
+
+    /**
+     * Records a Backspace-undo of an unwanted autocorrection: immediately learns the user's
+     * typed word on the VERY FIRST revert and rolls back any poisoned per-key directional update.
      */
     @JvmStatic
     fun onAutocorrectReverted(typedWord: CharSequence?, revertedWord: CharSequence?) {
@@ -2745,7 +2881,9 @@ object TaskHitboxBridge {
         if (revertedWord != null && typedWord.toString().equals(revertedWord.toString(), ignoreCase = true)) {
             return
         }
-        val h = fnv1aFolded(typedWord)
+        val cleaned = cleanUserWord(typedWord)
+        if (!isLearnableUserWord(cleaned)) return
+        val h = fnv1aFolded(cleaned)
         if (h == 0L) return
         val nowMs = System.currentTimeMillis()
         synchronized(stateLock) {
@@ -2766,7 +2904,9 @@ object TaskHitboxBridge {
                 }
             }
             lastAutoCommitValid = false
-            incrementRevertShieldLocked(h)
+            recentAutoTyped = ""
+            recentAutoErased = false
+            incrementRevertShieldLocked(h, cleaned)
             learningDirty = false
         }
         persistLearningProfileAsync(appContextRef)
@@ -2777,11 +2917,54 @@ object TaskHitboxBridge {
         if (word.isNullOrBlank()) return false
         val h = fnv1aFolded(word)
         if (h == 0L) return false
+        val nowMs = System.currentTimeMillis()
+        var promotedNow = false
+        val blocked: Boolean
         synchronized(stateLock) {
-            val blocked = (revertShieldCounts[h] ?: 0) >= 2
+            if (learningAllowedForField &&
+                recentAutoErased &&
+                recentAutoTypedHash == h &&
+                (nowMs - recentAutoTimeMs) <= RECENT_AUTO_WINDOW_MS
+            ) {
+                val toLearn = cleanUserWord(word).ifEmpty { recentAutoTyped }
+                incrementRevertShieldLocked(h, toLearn)
+                recentAutoTyped = ""
+                recentAutoErased = false
+                promotedNow = true
+            }
+            blocked = (revertShieldCounts[h] ?: 0) >= REVERT_SHIELD_THRESHOLD
             if (blocked) blockedAutocorrectReverts++
-            return blocked
         }
+        if (promotedNow) {
+            persistLearningProfileAsync(appContextRef)
+        }
+        return blocked
+    }
+
+    /**
+     * Returns learned user words whose folded form starts with [prefix] (length >= 2)
+     * so newly learned names/slang (e.g. "RAEL") appear immediately in suggestions.
+     */
+    @JvmStatic
+    fun getLearnedWordMatches(prefix: CharSequence?, maxCount: Int): List<String> {
+        if (prefix == null || prefix.length < 2 || maxCount <= 0) return emptyList()
+        val foldedPrefix = foldWordThreadSafe(prefix.toString())
+        if (foldedPrefix.length < 2) return emptyList()
+        val results = ArrayList<String>(maxCount)
+        synchronized(stateLock) {
+            if (learnedCustomWords.isEmpty()) return emptyList()
+            val values = learnedCustomWords.values.toList()
+            // Iterate newest-first so recently learned words surface first
+            for (i in values.indices.reversed()) {
+                val candidate = values[i]
+                val foldedCand = foldWordThreadSafe(candidate)
+                if (foldedCand.startsWith(foldedPrefix)) {
+                    results.add(candidate)
+                    if (results.size >= maxCount) break
+                }
+            }
+        }
+        return results
     }
 
     @JvmStatic
@@ -2975,6 +3158,7 @@ object TaskHitboxBridge {
         val copyBlocked: Int
         val confEncoded: String
         val revEncoded: String
+        val learnedEncoded: String
 
         synchronized(stateLock) {
             copyRowX = rowBiasX.copyOf()
@@ -3007,6 +3191,14 @@ object TaskHitboxBridge {
                     append(java.lang.Long.toHexString(h)).append(':').append(c)
                 }
             }
+            learnedEncoded = buildString(256) {
+                var first = true
+                for (w in learnedCustomWords.values) {
+                    if (!first) append('\n')
+                    first = false
+                    append(w)
+                }
+            }
         }
 
         loaderExecutor.execute {
@@ -3017,6 +3209,7 @@ object TaskHitboxBridge {
                 putInt(KEY_BLOCKED_REVERTS, copyBlocked)
                 putString(KEY_CONF_PAIRS, confEncoded)
                 putString(KEY_REVERT_HASHES, revEncoded)
+                putString(KEY_LEARNED_WORDS, learnedEncoded)
                 for (r in 0 until 4) {
                     putFloat("rbx_$r", copyRowX[r])
                     putFloat("rby_$r", copyRowY[r])

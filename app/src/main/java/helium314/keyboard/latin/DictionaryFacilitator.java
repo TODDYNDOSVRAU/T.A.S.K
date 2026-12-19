@@ -117,6 +117,13 @@ public interface DictionaryFacilitator {
             @NonNull final NgramContext ngramContext, final long timeStampInSeconds,
             final boolean blockPotentiallyOffensive);
 
+    /**
+     * Immediately promotes an explicitly confirmed or revert-rescued user word (e.g. a name/slang
+     * reverted on first Backspace) into user history as valid and personal dictionary without waiting.
+     */
+    default void learnUserWordImmediately(final String word, @NonNull final NgramContext ngramContext,
+            final long timeStampInSeconds) {}
+
     /** adjust confidences for multilingual typing */
     void adjustConfidences(final String word, final boolean wasAutoCapitalized);
 

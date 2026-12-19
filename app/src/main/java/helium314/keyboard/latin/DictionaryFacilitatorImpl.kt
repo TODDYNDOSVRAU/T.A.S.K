@@ -427,6 +427,39 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         synchronized(wordsWaitingForHistory) { wordsWaitingForHistory[word] = addJob }
     }
 
+    override fun learnUserWordImmediately(
+        word: String,
+        ngramContext: NgramContext,
+        timeStampInSeconds: Long
+    ) {
+        val trimmed = word.trim()
+        if (trimmed.length < 2 || trimmed.any { it.isWhitespace() }) return
+        val dictGroup = clearlyPreferredDictionaryGroup ?: dictionaryGroups.firstOrNull() ?: return
+        val userHistoryDict = dictGroup.getSubDict(Dictionary.TYPE_USER_HISTORY)
+        val userDict = dictGroup.getSubDict(Dictionary.TYPE_USER)
+        scope.launch(Dispatchers.IO) {
+            dictionaryGroups.forEach { it.removeFromBlacklist(trimmed) }
+            if (userHistoryDict != null) {
+                runCatching {
+                    UserHistoryDictionary.addToDictionary(
+                        userHistoryDict,
+                        ngramContext,
+                        trimmed,
+                        true /* isValid */,
+                        timeStampInSeconds.toInt()
+                    )
+                }
+            }
+            if (userDict != null && !userDict.isInDictionary(trimmed) &&
+                !isValidWord(trimmed, DictionaryFacilitator.ALL_DICTIONARY_TYPES, dictGroup)
+            ) {
+                runCatching {
+                    UserDictionary.Words.addWord(userDict.mContext, trimmed, 250, null, dictGroup.locale)
+                }
+            }
+        }
+    }
+
     private fun addToPersonalDictionaryIfInvalidButInHistory(word: String) {
         if (word.length <= 1) return
         val dictionaryGroup = clearlyPreferredDictionaryGroup ?: return

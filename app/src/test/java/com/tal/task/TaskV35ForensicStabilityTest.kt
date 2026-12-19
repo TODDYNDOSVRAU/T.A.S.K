@@ -534,4 +534,103 @@ class TaskV35ForensicStabilityTest {
             "All $coreProbes/130 core probes across a-z must resolve 100% accurately after 1,050 noisy taps"
         )
     }
+
+    @Test
+    fun firstRevertImmediatelyLearnsCustomNameRaelAndSuggestsPrefix() {
+        val (latinIME, _) = setupFreshKeyboard()
+        assertFalse(TaskHitboxBridge.shouldBlockAutoCorrection("RAEL"))
+        assertTrue(TaskHitboxBridge.getLearnedWordMatches("rae", 2).isEmpty())
+
+        // User types RAEL -> autocorrected to REAL -> immediately presses Backspace ONCE
+        TaskHitboxBridge.onAutocorrectReverted("RAEL", "REAL")
+
+        assertTrue(
+            TaskHitboxBridge.shouldBlockAutoCorrection("RAEL"),
+            "First revert must immediately block future autocorrection of RAEL"
+        )
+        assertTrue(
+            TaskHitboxBridge.shouldBlockAutoCorrection("Rael"),
+            "Protection must match case-insensitively (Rael)"
+        )
+        assertTrue(
+            TaskHitboxBridge.shouldBlockAutoCorrection("rael"),
+            "Protection must match case-insensitively (rael)"
+        )
+        assertTrue(
+            TaskHitboxBridge.getLearnedWordMatches("rae", 2).contains("RAEL"),
+            "Prefix 'rae' must immediately surface learned word 'RAEL'"
+        )
+        assertFalse(TaskHitboxBridge.shouldBlockAutoCorrection("real"))
+
+        // Wait briefly for async SharedPreferences write and verify persistence across cold reload
+        Thread.sleep(150L)
+        TaskHitboxBridge::class.java.getDeclaredField("prefsLoaded").apply {
+            isAccessible = true
+            setBoolean(TaskHitboxBridge, false)
+        }
+        TaskHitboxBridge.ensureInitialized(latinIME)
+        assertTrue(
+            TaskHitboxBridge.shouldBlockAutoCorrection("RAEL"),
+            "Learned word RAEL must persist across restarts"
+        )
+        assertTrue(
+            TaskHitboxBridge.getLearnedWordMatches("rae", 2).contains("RAEL"),
+            "Learned word RAEL prefix match must persist across restarts"
+        )
+    }
+
+    @Test
+    fun manualEraseAndRetypeLearnsOnFirstTimeWithoutSecondAutocorrect() {
+        setupFreshKeyboard()
+        assertFalse(TaskHitboxBridge.shouldBlockAutoCorrection("RAEL"))
+
+        // Autocorrect commits REAL for typed RAEL (e.g. user has instant-revert disabled or erased manually)
+        TaskHitboxBridge.onWordCommitted("RAEL", "REAL")
+        // User manually deletes REAL with Backspace
+        TaskHitboxBridge.onCommittedWordDeleted("REAL")
+
+        // On the very first retype of RAEL, shouldBlockAutoCorrection promotes and protects RAEL immediately
+        assertTrue(
+            TaskHitboxBridge.shouldBlockAutoCorrection("RAEL"),
+            "Erasing REAL and retyping RAEL must learn RAEL on the very first retype"
+        )
+        assertTrue(
+            TaskHitboxBridge.getLearnedWordMatches("rae", 2).contains("RAEL"),
+            "Promoted RAEL must be added to learned custom words"
+        )
+    }
+
+    @Test
+    fun explicitlyPickingCorrectionUnshieldsPreviouslyShieldedWord() {
+        setupFreshKeyboard()
+        TaskHitboxBridge.onAutocorrectReverted("tsete", "teste")
+        assertTrue(TaskHitboxBridge.shouldBlockAutoCorrection("tsete"))
+        assertTrue(TaskHitboxBridge.getLearnedWordMatches("tse", 2).contains("tsete"))
+
+        // User later taps 'teste' in suggestion strip -> unshields 'tsete' cleanly
+        TaskHitboxBridge.onCorrectionExplicitlyAccepted("tsete")
+        assertFalse(
+            TaskHitboxBridge.shouldBlockAutoCorrection("tsete"),
+            "Explicitly accepting a correction must unshield the previously shielded typo"
+        )
+        assertTrue(TaskHitboxBridge.getLearnedWordMatches("tse", 2).isEmpty())
+    }
+
+    @Test
+    fun passwordAndNoPersonalizedFieldsNeverLearnRevertedWords() {
+        val (latinIME, _) = setupFreshKeyboard()
+        val sensitiveInfo = EditorInfo().apply {
+            imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        }
+        TaskHitboxBridge.onFieldStarted(latinIME, sensitiveInfo, "pt-BR")
+
+        TaskHitboxBridge.onAutocorrectReverted("segredo", "segundo")
+        TaskHitboxBridge.onVerbatimWordPreferred("segredo")
+
+        assertFalse(
+            TaskHitboxBridge.shouldBlockAutoCorrection("segredo"),
+            "No-personalized-learning / incognito fields must never learn words"
+        )
+        assertTrue(TaskHitboxBridge.getLearnedWordMatches("seg", 2).isEmpty())
+    }
 }
