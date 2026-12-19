@@ -69,13 +69,24 @@ public class KeyDetector {
     }
 
     /**
-     * Detect the key whose hitbox the touch point is in.
+     * Pure read-only key hit detection (does not mutate Dynamic Tap pending pointer state).
+     * Used by ACTION_MOVE, accessibility hover, and debug logging.
      *
      * @param x The x-coordinate of a touch point
      * @param y The y-coordinate of a touch point
      * @return the key that the touch point hits.
      */
     public Key detectHitKey(final int x, final int y) {
+        return detectHitKeyForPointer(0, x, y, false);
+    }
+
+    /**
+     * Pointer-aware key hit detection. Pass {@code recordPending = true} exclusively on ACTION_DOWN
+     * or committed finger drag into a new key so 120 Hz ACTION_MOVE micro-slides never overwrite
+     * the landing point or corrupt two-thumb rollover tracking.
+     */
+    public Key detectHitKeyForPointer(final int pointerId, final int x, final int y,
+            final boolean recordPending) {
         if (mKeyboard == null) {
             return null;
         }
@@ -101,6 +112,7 @@ public class KeyDetector {
                 primaryKey = key;
             }
         }
-        return com.tal.task.TaskHitboxBridge.resolveKey(mKeyboard, touchX, touchY, primaryKey);
+        return com.tal.task.TaskHitboxBridge.resolveKeyForPointer(
+                pointerId, mKeyboard, touchX, touchY, primaryKey, recordPending);
     }
 }

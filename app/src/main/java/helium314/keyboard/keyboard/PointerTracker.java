@@ -130,6 +130,7 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
     private long mDownTime;
     @NonNull
     private final int[] mDownCoordinates = CoordinateUtils.newInstance();
+    private final int[] mRescuedAnchorBuf = new int[2];
     private long mUpTime;
 
     // The current key where this pointer is.
@@ -331,23 +332,26 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         // Even if the key is disabled, it should respond if it is in the altCodeWhileTyping state.
         if (key.isEnabled() || altersCode) {
             sTypingTimeRecorder.onCodeInput(code, eventTime);
+            int inputX = x;
+            int inputY = y;
+            if (!isKeyRepeat && code != KeyCode.DELETE && code != KeyCode.MULTIPLE_CODE_POINTS
+                    && code != KeyCode.NOT_SPECIFIED && mKeyboard.hasProximityCharsCorrection(code)
+                    && com.tal.task.TaskHitboxBridge.getRescuedAnchor(
+                            mPointerId, key, x, y, mRescuedAnchorBuf)) {
+                inputX = mRescuedAnchorBuf[0];
+                inputY = mRescuedAnchorBuf[1];
+            }
             if (!isKeyRepeat) {
                 if (code == KeyCode.DELETE) {
-                    com.tal.task.TaskHitboxBridge.onBackspaceCommitted();
+                    com.tal.task.TaskHitboxBridge.onBackspaceCommitted(mPointerId);
                 } else {
-                    com.tal.task.TaskHitboxBridge.onTapCommitted(code);
+                    com.tal.task.TaskHitboxBridge.onTapCommitted(mPointerId, code);
                 }
             }
             if (code == KeyCode.MULTIPLE_CODE_POINTS) {
                 sListener.onTextInput(key.getOutputText());
             } else if (code != KeyCode.NOT_SPECIFIED) {
                 if (mKeyboard.hasProximityCharsCorrection(code)) {
-                    int inputX = x;
-                    int inputY = y;
-                    if (com.tal.task.TaskHitboxBridge.wasLastTouchRescuedForKey(key)) {
-                        inputX = key.getHitBox().centerX();
-                        inputY = key.getHitBox().centerY();
-                    }
                     sListener.onCodeInput(code, inputX, inputY, isKeyRepeat);
                 } else {
                     sListener.onCodeInput(code, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, isKeyRepeat);
@@ -528,7 +532,10 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         mDownTime = eventTime;
         CoordinateUtils.set(mDownCoordinates, x, y);
         mBogusMoveEventDetector.onDownKey();
-        return onMoveToNewKey(onMoveKeyInternal(x, y), x, y);
+        mBogusMoveEventDetector.onMoveKey(getDistance(x, y, mLastX, mLastY));
+        mLastX = x;
+        mLastY = y;
+        return onMoveToNewKey(mKeyDetector.detectHitKeyForPointer(mPointerId, x, y, true), x, y);
     }
 
     private static int getDistance(final int x1, final int y1, final int x2, final int y2) {
@@ -539,7 +546,7 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         mBogusMoveEventDetector.onMoveKey(getDistance(x, y, mLastX, mLastY));
         mLastX = x;
         mLastY = y;
-        return mKeyDetector.detectHitKey(x, y);
+        return mKeyDetector.detectHitKeyForPointer(mPointerId, x, y, false);
     }
 
     private Key onMoveKey(final int x, final int y) {
@@ -859,9 +866,12 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         // This onPress call may have changed keyboard layout. Those cases are detected
         // at {@link #setKeyboard}. In those cases, we should update key according
         // to the new keyboard layout.
-        Key key = newKey;
+        Key key = mKeyDetector.detectHitKeyForPointer(mPointerId, x, y, true);
+        if (key == null) {
+            key = newKey;
+        }
         if (callListenerOnPressAndCheckKeyboardLayoutChange(key, 0)) {
-            key = onMoveKey(x, y);
+            key = mKeyDetector.detectHitKeyForPointer(mPointerId, x, y, true);
         }
         onMoveToNewKey(key, x, y);
         if (mIsTrackingForActionDisabled) {
@@ -1240,6 +1250,7 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
     }
 
     private void onCancelEventInternal() {
+        com.tal.task.TaskHitboxBridge.onPointerCancelled(mPointerId);
         sTimerProxy.cancelKeyTimersOf(this);
         setReleasedKeyGraphics(mCurrentKey, true);
         resetKeySelectionByDraggingFinger();

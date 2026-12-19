@@ -102,6 +102,8 @@ object TaskHitboxBridge {
     )
 
     private const val PREFS_NAME = "task_hitbox_prefs"
+    private const val KEY_PROFILE_SCHEMA = "profile_schema"
+    private const val PROFILE_SCHEMA_VERSION = 2
     private const val KEY_VIZ_MODE = "viz_mode"
     private const val KEY_SENSITIVITY = "sensitivity"
     private const val KEY_ADAPTIVE = "adaptive_thumb"
@@ -112,15 +114,19 @@ object TaskHitboxBridge {
     private const val KEY_REVERT_HASHES = "revert_hashes"
 
     private const val PROTECTED_CORE_RATIO = 0.52f
+    private const val RAW_CORE_LOCK_RATIO = 0.44f
     private const val BASE_VERTICAL_BIAS_RATIO = 0.06f
-    private const val MAX_ADAPTIVE_BIAS_RATIO = 0.14f
+    private const val MAX_ADAPTIVE_BIAS_X = 0.06f
+    private const val MIN_ADAPTIVE_BIAS_Y = -0.02f
+    private const val MAX_ADAPTIVE_BIAS_Y = 0.10f
     private const val EMA_ALPHA = 0.04f
-    private const val EMA_KEY_ALPHA = 0.08f
-    private const val EMA_ERROR_ALPHA = 0.16f
-    private const val MAX_KEY_DX = 0.30f
-    private const val MAX_KEY_DY = 0.25f
-    private const val MAX_KEY_GROW_X = 0.32f
-    private const val MAX_KEY_GROW_Y = 0.24f
+    private const val EMA_KEY_ALPHA = 0.075f
+    private const val EMA_ERROR_ALPHA = 0.14f
+    private const val MAX_KEY_DX = 0.24f
+    private const val MAX_KEY_DY = 0.20f
+    private const val MAX_KEY_GROW_X = 0.24f
+    private const val MAX_KEY_GROW_Y = 0.18f
+    private const val MAX_POINTERS = 8
     private const val WORD_TAP_CAP = 16
     private const val DELETED_STACK_CAP = 3
     private const val MAX_TOPIC_ENTRIES = 64
@@ -591,24 +597,34 @@ object TaskHitboxBridge {
     @Volatile private var lastLatencyMs = 0.0
     @Volatile private var lastOffsetYPx = 0f
 
-    @Volatile private var pendingValid = false
-    @Volatile private var pendingRawX = -1f
-    @Volatile private var pendingRawY = -1f
-    @Volatile private var pendingAdjX = -1f
-    @Volatile private var pendingAdjY = -1f
-    @Volatile private var pendingGeoChar: Char = '-'
-    @Volatile private var pendingResChar: Char = '-'
-    @Volatile private var pendingResCode: Int = Int.MIN_VALUE
-    @Volatile private var pendingResCx = -1f
-    @Volatile private var pendingResCy = -1f
-    @Volatile private var pendingResProb = 0f
-    @Volatile private var pendingResRow = 0
-    @Volatile private var pendingKeyW = 1f
-    @Volatile private var pendingKeyH = 1f
-    @Volatile private var pendingRescued = false
-    @Volatile private var pendingInCore = false
-    @Volatile private var pendingLatencyMs = 0.0
-    @Volatile private var pendingTimeMs = 0L
+    // Per-pointer zero-allocation pending & last-commit slots (protected by stateLock; supports 2-thumb rollover)
+    private val pValid = BooleanArray(MAX_POINTERS)
+    private val pPointerId = IntArray(MAX_POINTERS) { -1 }
+    private val pRawX = FloatArray(MAX_POINTERS)
+    private val pRawY = FloatArray(MAX_POINTERS)
+    private val pAdjX = FloatArray(MAX_POINTERS)
+    private val pAdjY = FloatArray(MAX_POINTERS)
+    private val pGeoChar = CharArray(MAX_POINTERS) { '-' }
+    private val pResChar = CharArray(MAX_POINTERS) { '-' }
+    private val pResCode = IntArray(MAX_POINTERS) { Int.MIN_VALUE }
+    private val pResCx = FloatArray(MAX_POINTERS)
+    private val pResCy = FloatArray(MAX_POINTERS)
+    private val pResProb = FloatArray(MAX_POINTERS)
+    private val pResRow = IntArray(MAX_POINTERS)
+    private val pKeyW = FloatArray(MAX_POINTERS) { 1f }
+    private val pKeyH = FloatArray(MAX_POINTERS) { 1f }
+    private val pRescued = BooleanArray(MAX_POINTERS)
+    private val pInCore = BooleanArray(MAX_POINTERS)
+    private val pLandscape = BooleanArray(MAX_POINTERS)
+    private val pLatencyMs = DoubleArray(MAX_POINTERS)
+    private val pTimeMs = LongArray(MAX_POINTERS)
+
+    private val pCommitPointerId = IntArray(MAX_POINTERS) { -1 }
+    private val pCommitCode = IntArray(MAX_POINTERS) { Int.MIN_VALUE }
+    private val pCommitRescued = BooleanArray(MAX_POINTERS)
+    private val pCommitRawX = FloatArray(MAX_POINTERS)
+    private val pCommitRawY = FloatArray(MAX_POINTERS)
+    private val pCommitTimeMs = LongArray(MAX_POINTERS)
 
     private var cachedHudText = ""
     private var cachedHudStamp = Long.MIN_VALUE
@@ -641,38 +657,10 @@ object TaskHitboxBridge {
             visualizerMode = VisualizerMode.entries.getOrElse(prefs.getInt(KEY_VIZ_MODE, VisualizerMode.OFF.ordinal)) { VisualizerMode.OFF }
             sensitivity = Sensitivity.entries.getOrElse(prefs.getInt(KEY_SENSITIVITY, Sensitivity.STANDARD.ordinal)) { Sensitivity.STANDARD }
             adaptiveThumbEnabled = prefs.getBoolean(KEY_ADAPTIVE, true)
-            calibrationSamples = prefs.getInt(KEY_SAMPLES, 0)
-            learnedCorrectionPairs = prefs.getInt(KEY_LEARNED_PAIRS, 0)
             blockedAutocorrectReverts = prefs.getInt(KEY_BLOCKED_REVERTS, 0)
+            val storedSchema = prefs.getInt(KEY_PROFILE_SCHEMA, 1)
+            val migrateLegacyProfile = storedSchema < PROFILE_SCHEMA_VERSION
             synchronized(stateLock) {
-                for (r in 0 until 4) {
-                    rowBiasX[r] = prefs.getFloat("rbx_$r", 0f).coerceIn(-MAX_ADAPTIVE_BIAS_RATIO, MAX_ADAPTIVE_BIAS_RATIO)
-                    val defY = if (r < 2) BASE_VERTICAL_BIAS_RATIO else if (r == 2) BASE_VERTICAL_BIAS_RATIO * 0.75f else 0f
-                    rowBiasY[r] = prefs.getFloat("rby_$r", defY).coerceIn(-MAX_ADAPTIVE_BIAS_RATIO, MAX_ADAPTIVE_BIAS_RATIO)
-                }
-                for (k in 0 until 26) {
-                    keyMeanDx[k] = prefs.getFloat("kmx_$k", 0f).coerceIn(-MAX_KEY_DX, MAX_KEY_DX)
-                    keyMeanDy[k] = prefs.getFloat("kmy_$k", BASE_VERTICAL_BIAS_RATIO).coerceIn(-MAX_KEY_DY, MAX_KEY_DY)
-                    keyGrowLeft[k] = prefs.getFloat("kgl_$k", 0f).coerceIn(0f, MAX_KEY_GROW_X)
-                    keyGrowRight[k] = prefs.getFloat("kgr_$k", 0f).coerceIn(0f, MAX_KEY_GROW_X)
-                    keyGrowTop[k] = prefs.getFloat("kgt_$k", 0f).coerceIn(0f, MAX_KEY_GROW_Y)
-                    keyGrowBottom[k] = prefs.getFloat("kgb_$k", 0f).coerceIn(0f, MAX_KEY_GROW_Y)
-                    keySamples[k] = prefs.getInt("ksmp_$k", 0).coerceAtLeast(0)
-                }
-                keyConfusion.fill(0f)
-                val confRaw = prefs.getString(KEY_CONF_PAIRS, "") ?: ""
-                if (confRaw.isNotEmpty()) {
-                    for (entry in confRaw.split(';')) {
-                        val sep = entry.indexOf(':')
-                        if (sep > 0) {
-                            val idx = entry.substring(0, sep).toIntOrNull()
-                            val v = entry.substring(sep + 1).toFloatOrNull()
-                            if (idx != null && v != null && idx in keyConfusion.indices) {
-                                keyConfusion[idx] = v.coerceIn(0f, 20f)
-                            }
-                        }
-                    }
-                }
                 revertShieldCounts.clear()
                 val revRaw = prefs.getString(KEY_REVERT_HASHES, "") ?: ""
                 if (revRaw.isNotEmpty()) {
@@ -686,6 +674,77 @@ object TaskHitboxBridge {
                             }
                         }
                     }
+                }
+                if (migrateLegacyProfile) {
+                    rowBiasX.fill(0f)
+                    rowBiasY[0] = BASE_VERTICAL_BIAS_RATIO
+                    rowBiasY[1] = BASE_VERTICAL_BIAS_RATIO
+                    rowBiasY[2] = BASE_VERTICAL_BIAS_RATIO * 0.75f
+                    rowBiasY[3] = 0f
+                    keyMeanDx.fill(0f)
+                    keyMeanDy.fill(BASE_VERTICAL_BIAS_RATIO)
+                    keyGrowLeft.fill(0f)
+                    keyGrowRight.fill(0f)
+                    keyGrowTop.fill(0f)
+                    keyGrowBottom.fill(0f)
+                    keySamples.fill(0)
+                    keyConfusion.fill(0f)
+                    calibrationSamples = 0
+                    learnedCorrectionPairs = 0
+                    zoneGeneration++
+                } else {
+                    calibrationSamples = prefs.getInt(KEY_SAMPLES, 0).coerceAtLeast(0)
+                    learnedCorrectionPairs = prefs.getInt(KEY_LEARNED_PAIRS, 0).coerceAtLeast(0)
+                    for (r in 0 until 4) {
+                        rowBiasX[r] = prefs.getFloat("rbx_$r", 0f).coerceIn(-MAX_ADAPTIVE_BIAS_X, MAX_ADAPTIVE_BIAS_X)
+                        val defY = if (r < 2) BASE_VERTICAL_BIAS_RATIO else if (r == 2) BASE_VERTICAL_BIAS_RATIO * 0.75f else 0f
+                        rowBiasY[r] = prefs.getFloat("rby_$r", defY).coerceIn(MIN_ADAPTIVE_BIAS_Y, MAX_ADAPTIVE_BIAS_Y)
+                    }
+                    for (k in 0 until 26) {
+                        keyMeanDx[k] = prefs.getFloat("kmx_$k", 0f).coerceIn(-MAX_KEY_DX, MAX_KEY_DX)
+                        keyMeanDy[k] = prefs.getFloat("kmy_$k", BASE_VERTICAL_BIAS_RATIO).coerceIn(-MAX_KEY_DY, MAX_KEY_DY)
+                        keyGrowLeft[k] = prefs.getFloat("kgl_$k", 0f).coerceIn(0f, MAX_KEY_GROW_X)
+                        keyGrowRight[k] = prefs.getFloat("kgr_$k", 0f).coerceIn(0f, MAX_KEY_GROW_X)
+                        keyGrowTop[k] = prefs.getFloat("kgt_$k", 0f).coerceIn(0f, MAX_KEY_GROW_Y)
+                        keyGrowBottom[k] = prefs.getFloat("kgb_$k", 0f).coerceIn(0f, MAX_KEY_GROW_Y)
+                        keySamples[k] = prefs.getInt("ksmp_$k", 0).coerceAtLeast(0)
+                    }
+                    keyConfusion.fill(0f)
+                    val confRaw = prefs.getString(KEY_CONF_PAIRS, "") ?: ""
+                    if (confRaw.isNotEmpty()) {
+                        for (entry in confRaw.split(';')) {
+                            val sep = entry.indexOf(':')
+                            if (sep > 0) {
+                                val idx = entry.substring(0, sep).toIntOrNull()
+                                val v = entry.substring(sep + 1).toFloatOrNull()
+                                if (idx != null && v != null && idx in keyConfusion.indices) {
+                                    keyConfusion[idx] = v.coerceIn(0f, 8f)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (migrateLegacyProfile) {
+                prefs.edit().apply {
+                    putInt(KEY_PROFILE_SCHEMA, PROFILE_SCHEMA_VERSION)
+                    putInt(KEY_SAMPLES, 0)
+                    putInt(KEY_LEARNED_PAIRS, 0)
+                    remove(KEY_CONF_PAIRS)
+                    for (r in 0 until 4) {
+                        remove("rbx_$r")
+                        remove("rby_$r")
+                    }
+                    for (k in 0 until 26) {
+                        remove("kmx_$k")
+                        remove("kmy_$k")
+                        remove("kgl_$k")
+                        remove("kgr_$k")
+                        remove("kgt_$k")
+                        remove("kgb_$k")
+                        remove("ksmp_$k")
+                    }
+                    apply()
                 }
             }
         }
@@ -807,6 +866,8 @@ object TaskHitboxBridge {
             wordTapLen = 0
             deletedStackLen = 0
             lastAutoCommitValid = false
+            pValid.fill(false)
+            pCommitRescued.fill(false)
             calibrationSamples = 0
             learnedCorrectionPairs = 0
             blockedAutocorrectReverts = 0
@@ -814,6 +875,7 @@ object TaskHitboxBridge {
             zoneGeneration++
         }
         val editor = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        editor.putInt(KEY_PROFILE_SCHEMA, PROFILE_SCHEMA_VERSION)
         editor.putInt(KEY_SAMPLES, 0)
         editor.putInt(KEY_LEARNED_PAIRS, 0)
         editor.putInt(KEY_BLOCKED_REVERTS, 0)
@@ -881,8 +943,8 @@ object TaskHitboxBridge {
         ensureInitialized(context)
         synchronized(stateLock) {
             for (r in 0 until minOf(4, snapshot.biasX.size, snapshot.biasY.size)) {
-                rowBiasX[r] = snapshot.biasX[r].coerceIn(-MAX_ADAPTIVE_BIAS_RATIO, MAX_ADAPTIVE_BIAS_RATIO)
-                rowBiasY[r] = snapshot.biasY[r].coerceIn(-MAX_ADAPTIVE_BIAS_RATIO, MAX_ADAPTIVE_BIAS_RATIO)
+                rowBiasX[r] = snapshot.biasX[r].coerceIn(-MAX_ADAPTIVE_BIAS_X, MAX_ADAPTIVE_BIAS_X)
+                rowBiasY[r] = snapshot.biasY[r].coerceIn(MIN_ADAPTIVE_BIAS_Y, MAX_ADAPTIVE_BIAS_Y)
             }
             for (k in 0 until minOf(26, snapshot.keyMeanDx.size)) {
                 keyMeanDx[k] = snapshot.keyMeanDx[k].coerceIn(-MAX_KEY_DX, MAX_KEY_DX)
@@ -895,7 +957,7 @@ object TaskHitboxBridge {
             }
             val confCount = minOf(keyConfusion.size, snapshot.keyConfusion.size)
             for (i in 0 until confCount) {
-                keyConfusion[i] = snapshot.keyConfusion[i].coerceIn(0f, 20f)
+                keyConfusion[i] = snapshot.keyConfusion[i].coerceIn(0f, 8f)
             }
             revertShieldCounts.clear()
             revertShieldCounts.putAll(snapshot.revertShieldCounts)
@@ -913,13 +975,14 @@ object TaskHitboxBridge {
         ensureInitialized(context)
         synchronized(stateLock) {
             for (r in 0 until minOf(4, biasX.size, biasY.size)) {
-                rowBiasX[r] = biasX[r].coerceIn(-MAX_ADAPTIVE_BIAS_RATIO, MAX_ADAPTIVE_BIAS_RATIO)
-                rowBiasY[r] = biasY[r].coerceIn(-MAX_ADAPTIVE_BIAS_RATIO, MAX_ADAPTIVE_BIAS_RATIO)
+                rowBiasX[r] = biasX[r].coerceIn(-MAX_ADAPTIVE_BIAS_X, MAX_ADAPTIVE_BIAS_X)
+                rowBiasY[r] = biasY[r].coerceIn(MIN_ADAPTIVE_BIAS_Y, MAX_ADAPTIVE_BIAS_Y)
             }
             calibrationSamples = samples.coerceAtLeast(0)
             zoneGeneration++
         }
         val editor = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        editor.putInt(KEY_PROFILE_SCHEMA, PROFILE_SCHEMA_VERSION)
         editor.putInt(KEY_SAMPLES, calibrationSamples)
         synchronized(stateLock) {
             for (r in 0 until 4) {
@@ -938,10 +1001,23 @@ object TaskHitboxBridge {
         ringIdx = 0
         ringCount = 0
         lastLatencyMs = 0.0
-        pendingValid = false
+        synchronized(stateLock) {
+            pValid.fill(false)
+            pCommitRescued.fill(false)
+        }
         lastResolvedKeyCode = Int.MIN_VALUE
         lastWasRescued = false
         cachedHudStamp = Long.MIN_VALUE
+    }
+
+    @JvmStatic
+    fun onPointerCancelled(pointerId: Int) {
+        val slot = pointerId and (MAX_POINTERS - 1)
+        synchronized(stateLock) {
+            if (pPointerId[slot] == pointerId) {
+                pValid[slot] = false
+            }
+        }
     }
 
     @JvmStatic
@@ -950,8 +1026,53 @@ object TaskHitboxBridge {
     }
 
     /**
-     * B1.Q3: Returns true if the most recent tap was rescued into [key] by Dynamic Tap Zones,
-     * signaling PointerTracker to re-anchor coordinates to key center before calling native C++.
+     * Soft-blends rescued coordinates inside [key]'s hitbox (55% center + 45% raw touch, clamped inside
+     * the hitbox with an 8% inner margin) so AOSP C++ honors the Dynamic Tap rescue when valid yet retains
+     * directional proximity evidence to recover whole words if an early rescue guessed wrong.
+     */
+    @JvmStatic
+    fun getRescuedAnchor(pointerId: Int, key: Key?, rawX: Int, rawY: Int, outXY: IntArray): Boolean {
+        if (key == null || outXY.size < 2) return false
+        val slot = pointerId and (MAX_POINTERS - 1)
+        val nowMs = System.currentTimeMillis()
+        var matched = false
+        var srcRawX = rawX.toFloat()
+        var srcRawY = rawY.toFloat()
+        synchronized(stateLock) {
+            if (pValid[slot] &&
+                pPointerId[slot] == pointerId &&
+                pRescued[slot] &&
+                pResCode[slot] == key.code &&
+                (nowMs - pTimeMs[slot]) < 250L
+            ) {
+                matched = true
+                srcRawX = pRawX[slot]
+                srcRawY = pRawY[slot]
+            } else if (pCommitPointerId[slot] == pointerId &&
+                pCommitRescued[slot] &&
+                pCommitCode[slot] == key.code &&
+                (nowMs - pCommitTimeMs[slot]) < 250L
+            ) {
+                matched = true
+                srcRawX = pCommitRawX[slot]
+                srcRawY = pCommitRawY[slot]
+            }
+        }
+        if (!matched) return false
+        val hb = key.hitBox
+        val marginX = (hb.width() * 0.08f).toInt().coerceAtLeast(2)
+        val marginY = (hb.height() * 0.08f).toInt().coerceAtLeast(2)
+        val minX = (hb.left + marginX).coerceAtMost(hb.centerX())
+        val maxX = (hb.right - marginX).coerceAtLeast(hb.centerX())
+        val minY = (hb.top + marginY).coerceAtMost(hb.centerY())
+        val maxY = (hb.bottom - marginY).coerceAtLeast(hb.centerY())
+        outXY[0] = (hb.exactCenterX() * 0.55f + srcRawX * 0.45f).roundToInt().coerceIn(minX, maxX)
+        outXY[1] = (hb.exactCenterY() * 0.55f + srcRawY * 0.45f).roundToInt().coerceIn(minY, maxY)
+        return true
+    }
+
+    /**
+     * Legacy compatibility check for whether the most recent tap was rescued into [key].
      */
     @JvmStatic
     fun wasLastTouchRescuedForKey(key: Key?): Boolean {
@@ -965,9 +1086,10 @@ object TaskHitboxBridge {
     @JvmStatic
     fun onWindowHidden() {
         inGestureStroke = false
-        pendingValid = false
         val shouldPersist: Boolean
         synchronized(stateLock) {
+            pValid.fill(false)
+            pCommitRescued.fill(false)
             displayZonesPrimed = false
             lastDrawAnimUptimeMs = 0L
             wordTapLen = 0
@@ -1107,8 +1229,8 @@ object TaskHitboxBridge {
             topicWordHashes.clear()
             topicBigramHashes.clear()
             dynamicAllowedForField = fieldBaseDynamicAllowed
-            pendingValid = false
-            pendingResCode = Int.MIN_VALUE
+            pValid.fill(false)
+            pCommitRescued.fill(false)
             cachedHudStamp = Long.MIN_VALUE
             displayZonesPrimed = false
             recomputeProbabilitiesLocked()
@@ -1459,43 +1581,65 @@ object TaskHitboxBridge {
             }
         }
 
-        if (ptWeight >= 0.35f && prevWord1.isNotEmpty() && foldedPrefixLen >= 2) {
+        if (ptWeight >= 0.35f && prevWord1.isNotEmpty() && foldedPrefixLen >= 3) {
             if (prevWord1 in ptFeminineCues) {
-                contextBoosts['a' - 'a'] += 0.14f * ptWeight
-                contextBoosts['s' - 'a'] += 0.05f * ptWeight
+                if (trieProbs['a' - 'a'] >= 0.03f) contextBoosts['a' - 'a'] += 0.14f * ptWeight
+                if (trieProbs['s' - 'a'] >= 0.03f) contextBoosts['s' - 'a'] += 0.05f * ptWeight
             } else if (prevWord1 in ptMasculineCues) {
-                contextBoosts['o' - 'a'] += 0.14f * ptWeight
-                contextBoosts['r' - 'a'] += 0.05f * ptWeight
+                if (trieProbs['o' - 'a'] >= 0.03f) contextBoosts['o' - 'a'] += 0.14f * ptWeight
+                if (trieProbs['r' - 'a'] >= 0.03f) contextBoosts['r' - 'a'] += 0.05f * ptWeight
             }
-            if (prevWord1 in ptPluralCues && foldedPrefixLen >= 3) {
-                contextBoosts['s' - 'a'] += 0.18f * ptWeight
+            if (prevWord1 in ptPluralCues && trieProbs['s' - 'a'] >= 0.03f) {
+                contextBoosts['s' - 'a'] += 0.16f * ptWeight
             }
         }
 
         if (learningAllowedForField && topicWords.isNotEmpty()) {
+            fun isKnownInLexicon(word: String): Boolean {
+                val len = min(word.length, foldScratch.size)
+                if (len < 2) return false
+                for (i in 0 until len) foldScratch[i] = word[i]
+                if (pt != null && pt.prefixMass(foldScratch, len) > 0) return true
+                if (en != null && en.prefixMass(foldScratch, len) > 0) return true
+                return false
+            }
+
             val localNextMap = if (prevWord1.isNotEmpty()) topicBigrams[prevWord1] else null
             if (localNextMap != null) {
                 for ((word, count) in localNextMap) {
-                    boostMatchingTargetChar(contextBoosts, word, (0.50f + count * 0.18f).coerceAtMost(1.0f))
+                    if (count >= 2 || isKnownInLexicon(word)) {
+                        boostMatchingTargetChar(contextBoosts, word, (0.30f + count * 0.12f).coerceAtMost(0.65f))
+                    }
                 }
             }
             if (foldedPrefixLen > 0) {
                 for ((word, count) in topicWords) {
-                    boostMatchingTargetChar(contextBoosts, word, (0.30f + count * 0.12f).coerceAtMost(0.85f))
+                    if (count >= 2 || isKnownInLexicon(word)) {
+                        boostMatchingTargetChar(contextBoosts, word, (0.18f + count * 0.08f).coerceAtMost(0.45f))
+                    }
                 }
             }
         }
 
-        // Normalize context distribution if non-empty
+        // Confidence-gated Laplace fusion: sparse context cues nudge probabilities gently
+        // without creating a 100% Dirac-delta spike that overrides the 15k-word lexicon.
         var ctxSum = 0f
-        for (i in 0 until 26) ctxSum += contextBoosts[i]
+        for (i in 0 until 26) {
+            if (foldedPrefixLen > 0 && contextBoosts[i] > 0f && trieProbs[i] < 0.002f) {
+                contextBoosts[i] *= 0.25f
+            }
+            ctxSum += contextBoosts[i]
+        }
 
         var maxP = 0f
         if (ctxSum > 0f) {
             val invCtx = 1f / ctxSum
+            val maxCtxShare = if (foldedPrefixLen == 0) contextWeight else min(contextWeight, 0.35f)
+            val effCtxWeight = maxCtxShare * (ctxSum / (ctxSum + 1.25f))
+            val effTrieWeight = 1f - effCtxWeight
             var fusedSum = 0f
             for (i in 0 until 26) {
-                val fused = trieProbs[i] * trieWeight + (contextBoosts[i] * invCtx) * contextWeight
+                val fused = trieProbs[i] * effTrieWeight + (contextBoosts[i] * invCtx) * effCtxWeight
                 charProbs[i] = fused
                 fusedSum += fused
             }
@@ -1969,7 +2113,7 @@ object TaskHitboxBridge {
 
     /**
      * 1:1 Touch Resolution using the Zero-Allocation 2D Non-Overlapping Tap Zones
-     * and ergonomic thumb parallax compensation.
+     * and continuous ergonomic row parallax compensation.
      */
     @JvmStatic
     fun resolveKey(
@@ -1977,12 +2121,23 @@ object TaskHitboxBridge {
         touchX: Int,
         touchY: Int,
         geometricKey: Key?
+    ): Key? = resolveKeyForPointer(0, keyboard, touchX, touchY, geometricKey, true)
+
+    @JvmStatic
+    fun resolveKeyForPointer(
+        pointerId: Int,
+        keyboard: Keyboard?,
+        touchX: Int,
+        touchY: Int,
+        geometricKey: Key?,
+        recordPending: Boolean
     ): Key? {
         if (keyboard == null || geometricKey == null || !dynamicAllowedForField || inGestureStroke) {
             return geometricKey
         }
         val gHb = geometricKey.hitBox
         val code = geometricKey.code
+        val slot = pointerId and (MAX_POINTERS - 1)
 
         // Inner-edge guard for '.' (left 26% facing Space) & ',' (right 26%) during fast continuous typing
         if ((code == '.'.code && touchX <= gHb.left + gHb.width() * 0.26f) ||
@@ -1992,8 +2147,10 @@ object TaskHitboxBridge {
             if (foldedPrefixLen >= 2 && (nowMs - lastAlphaTapTimeMs) <= 650L) {
                 val spaceKey = keyboard.getKey(Constants.CODE_SPACE)
                 if (spaceKey != null) {
-                    rescuedCount++
-                    pendingValid = false
+                    if (recordPending) {
+                        rescuedCount++
+                        synchronized(stateLock) { pValid[slot] = false }
+                    }
                     return spaceKey
                 }
             }
@@ -2020,6 +2177,7 @@ object TaskHitboxBridge {
         val density = cachedDensity
         val geoChar = geoAlpha ?: if (isSpaceCandidate) '_' else '<'
         val geoAlphaIdx = if (geoAlpha != null) (geoAlpha - 'a') else -1
+        val isLandscapeKb = keyboard.mOccupiedWidth > keyboard.mOccupiedHeight * 2.2f
 
         val resolvedIdx: Int
         val adjX: Float
@@ -2035,20 +2193,19 @@ object TaskHitboxBridge {
             val keyH = gHb.height().toFloat().coerceAtLeast(1f)
             val row = estimateRow(keyboard, gHb.exactCenterY())
 
-            val keyWeight = if (adaptiveThumbEnabled && geoAlphaIdx in 0..25) {
-                (keySamples[geoAlphaIdx] / 8f).coerceIn(0f, 1f) * 0.65f
+            // Continuous, tightly-bounded row parallax ONLY (never discontinuous per-key shift in adjX/adjY).
+            // Per-key asymmetric directional growth is expressed strictly via the non-overlapping targetZones.
+            val biasXRatio = if (adaptiveThumbEnabled && !isLandscapeKb) {
+                rowBiasX[row].coerceIn(-MAX_ADAPTIVE_BIAS_X, MAX_ADAPTIVE_BIAS_X)
             } else 0f
-            val biasXRatio = if (adaptiveThumbEnabled) {
-                val rX = rowBiasX[row]
-                if (keyWeight > 0f) rX * (1f - keyWeight) + keyMeanDx[geoAlphaIdx] * keyWeight else rX
-            } else 0f
-            val biasYRatio = if (adaptiveThumbEnabled) {
-                val rY = rowBiasY[row]
-                if (keyWeight > 0f) rY * (1f - keyWeight) + keyMeanDy[geoAlphaIdx] * keyWeight else rY
+            val biasYRatio = if (adaptiveThumbEnabled && !isLandscapeKb) {
+                rowBiasY[row].coerceIn(MIN_ADAPTIVE_BIAS_Y, MAX_ADAPTIVE_BIAS_Y)
             } else BASE_VERTICAL_BIAS_RATIO
             adjX = touchX - biasXRatio * keyW
             adjY = touchY - biasYRatio * keyH
-            lastOffsetYPx = -(biasYRatio * keyH)
+            if (recordPending) {
+                lastOffsetYPx = -(biasYRatio * keyH)
+            }
 
             if (isSpaceCandidate || isDeleteCandidate) {
                 var neighborIdx = -1
@@ -2087,146 +2244,174 @@ object TaskHitboxBridge {
                 resolvedKey = zoneKeys[neighborIdx] ?: return geometricKey
                 resolvedProb = prob
             } else {
-                // Reject accidental curved-edge bezel touches strictly in the outer 4 dp bezel
-                if (geometricKey === zoneKeys[0] && adjX < targetZones[0].left - 2f * density &&
-                    gHb.left <= (8f * density)
-                ) {
-                    return null
-                }
+                // Hard raw geometric core lock: a deliberate tap inside the inner 44% core of any letter
+                // can NEVER be hijacked to a neighbor key by parallax, priors, or confusion history.
+                val rawHalfCoreW = gHb.width() * RAW_CORE_LOCK_RATIO * 0.5f
+                val rawHalfCoreH = gHb.height() * RAW_CORE_LOCK_RATIO * 0.5f
+                val inRawCore = touchX >= (gHb.exactCenterX() - rawHalfCoreW) &&
+                    touchX <= (gHb.exactCenterX() + rawHalfCoreW) &&
+                    touchY >= (gHb.exactCenterY() - rawHalfCoreH) &&
+                    touchY <= (gHb.exactCenterY() + rawHalfCoreH)
 
-                var matchIdx = -1
-                for (i in 0 until zoneCount) {
-                    if (targetZones[i].contains(adjX, adjY)) {
-                        matchIdx = i
-                        break
-                    }
-                }
-                if (matchIdx == -1) {
-                    var bestDistSq = Float.MAX_VALUE
+                var geoZoneIdx = -1
+                if (inRawCore && geoAlphaIdx in 0..25) {
                     for (i in 0 until zoneCount) {
-                        val r = targetZones[i]
-                        val cx = adjX.coerceIn(r.left, r.right)
-                        val cy = adjY.coerceIn(r.top, r.bottom)
-                        val dx = adjX - cx
-                        val dy = adjY - cy
-                        val dSq = dx * dx + dy * dy
-                        if (dSq < bestDistSq) {
-                            bestDistSq = dSq
-                            matchIdx = i
+                        if (zoneCharIdx[i] == geoAlphaIdx) {
+                            geoZoneIdx = i
+                            break
                         }
                     }
                 }
-                if (matchIdx == -1) return geometricKey
 
-                // 2D boundary tie-break precision: when outside geometric 52% core & near zone edge (<= 3.5 dp),
-                // evaluate normalized distance to each neighbor's learned centroid + language prior + confusion.
-                val mKey = zoneKeys[matchIdx]
-                val mRect = targetZones[matchIdx]
-                if (mKey != null && adaptiveThumbEnabled) {
-                    val mHb = mKey.hitBox
-                    val mHalfCoreW = mHb.width() * PROTECTED_CORE_RATIO * 0.5f
-                    val mHalfCoreH = mHb.height() * PROTECTED_CORE_RATIO * 0.5f
-                    val inMatchCore = adjX >= (mHb.exactCenterX() - mHalfCoreW) &&
-                        adjX <= (mHb.exactCenterX() + mHalfCoreW) &&
-                        adjY >= (mHb.exactCenterY() - mHalfCoreH) &&
-                        adjY <= (mHb.exactCenterY() + mHalfCoreH)
-                    val bandPx = 3.5f * density
-                    val nearEdge = min(
-                        min(abs(adjX - mRect.left), abs(adjX - mRect.right)),
-                        min(abs(adjY - mRect.top), abs(adjY - mRect.bottom))
-                    ) <= bandPx
-                    if (!inMatchCore && nearEdge) {
-                        val matchCh = zoneCharIdx[matchIdx]
-                        val mW = mHb.width().toFloat().coerceAtLeast(1f)
-                        val mH = mHb.height().toFloat().coerceAtLeast(1f)
-                        val mDx = (adjX - mHb.exactCenterX()) / mW
-                        val mDy = (adjY - mHb.exactCenterY()) / mH
-                        var bestEv = (mDx * mDx + mDy * mDy) - 0.18f * charProbs[matchCh]
-                        var bestCand = matchIdx
+                if (geoZoneIdx >= 0) {
+                    resolvedIdx = geoZoneIdx
+                    resolvedKey = zoneKeys[geoZoneIdx] ?: geometricKey
+                    resolvedProb = charProbs[zoneCharIdx[geoZoneIdx]]
+                } else {
+                    // Reject accidental curved-edge bezel touches strictly in the outer 4 dp bezel
+                    if (geometricKey === zoneKeys[0] && adjX < targetZones[0].left - 2f * density &&
+                        gHb.left <= (8f * density)
+                    ) {
+                        return null
+                    }
+
+                    var matchIdx = -1
+                    for (i in 0 until zoneCount) {
+                        if (targetZones[i].contains(adjX, adjY)) {
+                            matchIdx = i
+                            break
+                        }
+                    }
+                    if (matchIdx == -1) {
+                        var bestDistSq = Float.MAX_VALUE
                         for (i in 0 until zoneCount) {
-                            if (i == matchIdx) continue
-                            val cr = targetZones[i]
-                            if (adjX < cr.left - bandPx || adjX > cr.right + bandPx ||
-                                adjY < cr.top - bandPx || adjY > cr.bottom + bandPx
-                            ) continue
-                            val ck = zoneKeys[i] ?: continue
-                            val ch = zoneCharIdx[i]
-                            val cHb = ck.hitBox
-                            val cW = cHb.width().toFloat().coerceAtLeast(1f)
-                            val cH = cHb.height().toFloat().coerceAtLeast(1f)
-                            val cDx = (adjX - cHb.exactCenterX()) / cW
-                            val cDy = (adjY - cHb.exactCenterY()) / cH
-                            val confTerm = (keyConfusion[matchCh * 26 + ch].coerceAtMost(5f) / 5f)
-                            val ev = (cDx * cDx + cDy * cDy) - 0.18f * charProbs[ch] - 0.12f * confTerm
-                            if (ev + 0.04f < bestEv) {
-                                bestEv = ev
-                                bestCand = i
+                            val r = targetZones[i]
+                            val cx = adjX.coerceIn(r.left, r.right)
+                            val cy = adjY.coerceIn(r.top, r.bottom)
+                            val dx = adjX - cx
+                            val dy = adjY - cy
+                            val dSq = dx * dx + dy * dy
+                            if (dSq < bestDistSq) {
+                                bestDistSq = dSq
+                                matchIdx = i
                             }
                         }
-                        matchIdx = bestCand
+                    }
+                    if (matchIdx == -1) return geometricKey
+
+                    // 2D boundary tie-break precision: when outside geometric 52% core & near zone edge (<= 3.5 dp),
+                    // evaluate normalized distance + language prior + confusion.
+                    val mKey = zoneKeys[matchIdx]
+                    val mRect = targetZones[matchIdx]
+                    if (mKey != null && adaptiveThumbEnabled) {
+                        val mHb = mKey.hitBox
+                        val mHalfCoreW = mHb.width() * PROTECTED_CORE_RATIO * 0.5f
+                        val mHalfCoreH = mHb.height() * PROTECTED_CORE_RATIO * 0.5f
+                        val inMatchCore = adjX >= (mHb.exactCenterX() - mHalfCoreW) &&
+                            adjX <= (mHb.exactCenterX() + mHalfCoreW) &&
+                            adjY >= (mHb.exactCenterY() - mHalfCoreH) &&
+                            adjY <= (mHb.exactCenterY() + mHalfCoreH)
+                        val bandPx = 3.5f * density
+                        val nearEdge = min(
+                            min(abs(adjX - mRect.left), abs(adjX - mRect.right)),
+                            min(abs(adjY - mRect.top), abs(adjY - mRect.bottom))
+                        ) <= bandPx
+                        if (!inMatchCore && nearEdge) {
+                            val matchCh = zoneCharIdx[matchIdx]
+                            val mW = mHb.width().toFloat().coerceAtLeast(1f)
+                            val mH = mHb.height().toFloat().coerceAtLeast(1f)
+                            val mDx = (adjX - mHb.exactCenterX()) / mW
+                            val mDy = (adjY - mHb.exactCenterY()) / mH
+                            var bestEv = (mDx * mDx + mDy * mDy) - 0.18f * charProbs[matchCh]
+                            var bestCand = matchIdx
+                            for (i in 0 until zoneCount) {
+                                if (i == matchIdx) continue
+                                val cr = targetZones[i]
+                                if (adjX < cr.left - bandPx || adjX > cr.right + bandPx ||
+                                    adjY < cr.top - bandPx || adjY > cr.bottom + bandPx
+                                ) continue
+                                val ck = zoneKeys[i] ?: continue
+                                val ch = zoneCharIdx[i]
+                                val cHb = ck.hitBox
+                                val cW = cHb.width().toFloat().coerceAtLeast(1f)
+                                val cH = cHb.height().toFloat().coerceAtLeast(1f)
+                                val cDx = (adjX - cHb.exactCenterX()) / cW
+                                val cDy = (adjY - cHb.exactCenterY()) / cH
+                                val confTerm = (keyConfusion[matchCh * 26 + ch].coerceAtMost(5f) / 5f)
+                                val ev = (cDx * cDx + cDy * cDy) - 0.18f * charProbs[ch] - 0.10f * confTerm
+                                if (ev + 0.04f < bestEv) {
+                                    bestEv = ev
+                                    bestCand = i
+                                }
+                            }
+                            matchIdx = bestCand
+                        }
+                    }
+
+                    resolvedIdx = matchIdx
+                    resolvedKey = zoneKeys[matchIdx] ?: return geometricKey
+                    resolvedProb = charProbs[zoneCharIdx[matchIdx]]
+
+                    // Right-edge bezel check
+                    val rHb = resolvedKey.hitBox
+                    if (adjX > targetZones[matchIdx].right + 2f * density &&
+                        rHb.right >= (keyboard.mOccupiedWidth - 8f * density)
+                    ) {
+                        return null
                     }
                 }
+            }
 
-                resolvedIdx = matchIdx
-                resolvedKey = zoneKeys[matchIdx] ?: return geometricKey
-                resolvedProb = charProbs[zoneCharIdx[matchIdx]]
-
-                // Right-edge bezel check
+            if (recordPending) {
+                val resolvedChar = ('a' + zoneCharIdx[resolvedIdx])
                 val rHb = resolvedKey.hitBox
-                if (adjX > targetZones[matchIdx].right + 2f * density &&
-                    rHb.right >= (keyboard.mOccupiedWidth - 8f * density)
-                ) {
-                    return null
-                }
+                val cx = rHb.exactCenterX()
+                val cy = rHb.exactCenterY()
+                val halfCoreW = rHb.width() * PROTECTED_CORE_RATIO * 0.5f
+                val halfCoreH = rHb.height() * PROTECTED_CORE_RATIO * 0.5f
+                val inCore = touchX >= (cx - halfCoreW) && touchX <= (cx + halfCoreW) &&
+                    touchY >= (cy - halfCoreH) && touchY <= (cy + halfCoreH)
+                val rescued = resolvedKey !== geometricKey
+                val latencyMs = (System.nanoTime() - t0) / 1_000_000.0
+                val nowMs = System.currentTimeMillis()
+
+                lastRawX = touchX.toFloat()
+                lastRawY = touchY.toFloat()
+                lastAdjX = adjX
+                lastAdjY = adjY
+                lastGeoChar = geoChar
+                lastResChar = resolvedChar
+                lastResolvedKeyCode = resolvedKey.code
+                lastResolvedCenterX = cx
+                lastResolvedCenterY = cy
+                lastResolvedProb = resolvedProb
+                lastWasRescued = rescued
+                lastProtectedByCore = !rescued && inCore
+                lastTouchTimeMs = nowMs
+                lastLatencyMs = latencyMs
+
+                pValid[slot] = true
+                pPointerId[slot] = pointerId
+                pRawX[slot] = touchX.toFloat()
+                pRawY[slot] = touchY.toFloat()
+                pAdjX[slot] = adjX
+                pAdjY[slot] = adjY
+                pGeoChar[slot] = geoChar
+                pResChar[slot] = resolvedChar
+                pResCode[slot] = resolvedKey.code
+                pResCx[slot] = cx
+                pResCy[slot] = cy
+                pResProb[slot] = resolvedProb
+                pResRow[slot] = zoneRows[resolvedIdx]
+                pKeyW[slot] = rHb.width().toFloat().coerceAtLeast(1f)
+                pKeyH[slot] = rHb.height().toFloat().coerceAtLeast(1f)
+                pRescued[slot] = rescued
+                pInCore[slot] = !rescued && inCore
+                pLandscape[slot] = isLandscapeKb
+                pLatencyMs[slot] = latencyMs
+                pTimeMs[slot] = nowMs
             }
         }
-
-        val resolvedChar = ('a' + zoneCharIdx[resolvedIdx])
-        val rHb = resolvedKey.hitBox
-        val cx = rHb.exactCenterX()
-        val cy = rHb.exactCenterY()
-        val halfCoreW = rHb.width() * PROTECTED_CORE_RATIO * 0.5f
-        val halfCoreH = rHb.height() * PROTECTED_CORE_RATIO * 0.5f
-        val inCore = adjX >= (cx - halfCoreW) && adjX <= (cx + halfCoreW) &&
-            adjY >= (cy - halfCoreH) && adjY <= (cy + halfCoreH)
-
-        val rescued = resolvedKey !== geometricKey
-        val latencyMs = (System.nanoTime() - t0) / 1_000_000.0
-        val nowMs = System.currentTimeMillis()
-
-        lastRawX = touchX.toFloat()
-        lastRawY = touchY.toFloat()
-        lastAdjX = adjX
-        lastAdjY = adjY
-        lastGeoChar = geoChar
-        lastResChar = resolvedChar
-        lastResolvedKeyCode = resolvedKey.code
-        lastResolvedCenterX = cx
-        lastResolvedCenterY = cy
-        lastResolvedProb = resolvedProb
-        lastWasRescued = rescued
-        lastProtectedByCore = !rescued && inCore
-        lastTouchTimeMs = nowMs
-        lastLatencyMs = latencyMs
-
-        pendingValid = true
-        pendingRawX = touchX.toFloat()
-        pendingRawY = touchY.toFloat()
-        pendingAdjX = adjX
-        pendingAdjY = adjY
-        pendingGeoChar = geoChar
-        pendingResChar = resolvedChar
-        pendingResCode = resolvedKey.code
-        pendingResCx = cx
-        pendingResCy = cy
-        pendingResProb = resolvedProb
-        pendingResRow = zoneRows[resolvedIdx]
-        pendingKeyW = rHb.width().toFloat().coerceAtLeast(1f)
-        pendingKeyH = rHb.height().toFloat().coerceAtLeast(1f)
-        pendingRescued = rescued
-        pendingInCore = !rescued && inCore
-        pendingLatencyMs = latencyMs
-        pendingTimeMs = nowMs
 
         return resolvedKey
     }
@@ -2237,78 +2422,147 @@ object TaskHitboxBridge {
      */
     @JvmStatic
     fun onTapCommitted(committedCode: Int) {
+        onTapCommitted(0, committedCode)
+    }
+
+    @JvmStatic
+    fun onTapCommitted(pointerId: Int, committedCode: Int) {
+        val slot = pointerId and (MAX_POINTERS - 1)
         val cAlpha = toAlphaChar(committedCode)
         if (cAlpha == null) {
-            pendingValid = false
             synchronized(stateLock) {
+                if (pPointerId[slot] == pointerId) {
+                    pValid[slot] = false
+                }
                 wordTapLen = 0
                 deletedStackLen = 0
             }
             return
         }
-        if (!pendingValid) return
-        pendingValid = false
 
-        val pAlpha = toAlphaChar(pendingResCode)
-        val codeMatches = committedCode == pendingResCode ||
-            (pAlpha != null && cAlpha == pAlpha)
-        if (!codeMatches) {
-            synchronized(stateLock) { deletedStackLen = 0 }
-            return
+        val nowMs = System.currentTimeMillis()
+        val kIdx = cAlpha - 'a'
+        val rawX: Float
+        val rawY: Float
+        val adjX: Float
+        val adjY: Float
+        val geoChar: Char
+        val resChar: Char
+        val resCx: Float
+        val resCy: Float
+        val resProb: Float
+        val resRow: Int
+        val keyW: Float
+        val keyH: Float
+        val wasRescued: Boolean
+        val wasInCore: Boolean
+        val wasLandscape: Boolean
+        val latMs: Double
+        val touchTimeMs: Long
+
+        synchronized(stateLock) {
+            val validSlot = pValid[slot] && pPointerId[slot] == pointerId
+            if (!validSlot) {
+                // Keep wordTapLen slot-aligned with typedWord length without corrupting coordinates
+                if (adaptiveThumbEnabled && dynamicAllowedForField && learningAllowedForField && wordTapLen < WORD_TAP_CAP) {
+                    wordTapCharIdx[wordTapLen++] = -1
+                }
+                deletedStackLen = 0
+                return
+            }
+            pValid[slot] = false
+            val resCode = pResCode[slot]
+            val pAlpha = toAlphaChar(resCode)
+            val codeMatches = committedCode == resCode || (pAlpha != null && cAlpha == pAlpha)
+            if (!codeMatches) {
+                if (adaptiveThumbEnabled && dynamicAllowedForField && learningAllowedForField && wordTapLen < WORD_TAP_CAP) {
+                    wordTapCharIdx[wordTapLen++] = -1
+                }
+                deletedStackLen = 0
+                return
+            }
+
+            rawX = pRawX[slot]
+            rawY = pRawY[slot]
+            adjX = pAdjX[slot]
+            adjY = pAdjY[slot]
+            geoChar = pGeoChar[slot]
+            resChar = pResChar[slot]
+            resCx = pResCx[slot]
+            resCy = pResCy[slot]
+            resProb = pResProb[slot]
+            resRow = pResRow[slot]
+            keyW = pKeyW[slot]
+            keyH = pKeyH[slot]
+            wasRescued = pRescued[slot]
+            wasInCore = pInCore[slot]
+            wasLandscape = pLandscape[slot]
+            latMs = pLatencyMs[slot]
+            touchTimeMs = pTimeMs[slot]
+
+            pCommitPointerId[slot] = pointerId
+            pCommitCode[slot] = committedCode
+            pCommitRescued[slot] = wasRescued
+            pCommitRawX[slot] = rawX
+            pCommitRawY[slot] = rawY
+            pCommitTimeMs[slot] = nowMs
         }
 
-        if (pendingRescued) {
+        if (wasRescued) {
             rescuedCount++
-        } else if (pendingInCore) {
+        } else if (wasInCore) {
             coreProtectedCount++
         }
 
-        val kIdx = cAlpha - 'a'
-        val nowMs = System.currentTimeMillis()
         lastAlphaTapTimeMs = nowMs
 
-        updateAdaptiveCalibration(
-            kIdx,
-            pendingResRow,
-            pendingRawX - pendingResCx,
-            pendingRawY - pendingResCy,
-            pendingKeyW,
-            pendingKeyH
-        )
+        // Only calibrate thumb/key EMA on direct portrait hits (never on unverified rescues or landscape).
+        if (!wasRescued && !wasLandscape) {
+            updateAdaptiveCalibration(
+                kIdx,
+                resRow,
+                rawX - resCx,
+                rawY - resCy,
+                keyW,
+                keyH
+            )
+        }
 
         synchronized(stateLock) {
             if (adaptiveThumbEnabled && dynamicAllowedForField && learningAllowedForField) {
                 if (wordTapLen < WORD_TAP_CAP) {
-                    val slot = wordTapLen++
-                    wordTapCharIdx[slot] = kIdx
-                    wordTapRawX[slot] = pendingRawX
-                    wordTapRawY[slot] = pendingRawY
-                    wordTapCx[slot] = pendingResCx
-                    wordTapCy[slot] = pendingResCy
-                    wordTapW[slot] = pendingKeyW
-                    wordTapH[slot] = pendingKeyH
+                    val wSlot = wordTapLen++
+                    wordTapCharIdx[wSlot] = kIdx
+                    wordTapRawX[wSlot] = rawX
+                    wordTapRawY[wSlot] = rawY
+                    wordTapCx[wSlot] = resCx
+                    wordTapCy[wSlot] = resCy
+                    wordTapW[wSlot] = keyW
+                    wordTapH[wSlot] = keyH
                 }
-                for (s in deletedStackLen - 1 downTo 0) {
-                    val delChar = deletedStackChar[s]
-                    if (delChar in 0..25 &&
-                        delChar != kIdx &&
-                        (nowMs - deletedStackTimeMs[s]) <= 2200L
-                    ) {
-                        val delX = deletedStackRawX[s]
-                        val delY = deletedStackRawY[s]
-                        val dist = hypot(delX - pendingResCx, delY - pendingResCy)
-                        if (dist <= pendingKeyW * 2.2f) {
-                            recordPerKeyCorrectionLocked(
-                                delChar,
-                                kIdx,
-                                delX,
-                                delY,
-                                pendingResCx,
-                                pendingResCy,
-                                pendingKeyW,
-                                pendingKeyH
-                            )
-                            break
+                if (!wasLandscape) {
+                    for (s in deletedStackLen - 1 downTo 0) {
+                        val delChar = deletedStackChar[s]
+                        if (delChar in 0..25 &&
+                            delChar != kIdx &&
+                            (nowMs - deletedStackTimeMs[s]) <= 2200L
+                        ) {
+                            val delX = deletedStackRawX[s]
+                            val delY = deletedStackRawY[s]
+                            val dist = hypot(delX - resCx, delY - resCy)
+                            if (dist <= keyW * 2.2f) {
+                                recordPerKeyCorrectionLocked(
+                                    delChar,
+                                    kIdx,
+                                    delX,
+                                    delY,
+                                    resCx,
+                                    resCy,
+                                    keyW,
+                                    keyH
+                                )
+                                break
+                            }
                         }
                     }
                 }
@@ -2317,10 +2571,10 @@ object TaskHitboxBridge {
         }
 
         recordTouch(
-            pendingRawX, pendingRawY, pendingAdjX, pendingAdjY,
-            pendingGeoChar, pendingResChar, pendingResCx, pendingResCy,
-            pendingResProb, pendingRescued, pendingInCore,
-            pendingLatencyMs, pendingTimeMs
+            rawX, rawY, adjX, adjY,
+            geoChar, resChar, resCx, resCy,
+            resProb, wasRescued, wasInCore,
+            latMs, touchTimeMs
         )
     }
 
@@ -2330,24 +2584,35 @@ object TaskHitboxBridge {
      */
     @JvmStatic
     fun onBackspaceCommitted() {
-        pendingValid = false
+        onBackspaceCommitted(0)
+    }
+
+    @JvmStatic
+    fun onBackspaceCommitted(pointerId: Int) {
+        val slot = pointerId and (MAX_POINTERS - 1)
         synchronized(stateLock) {
+            if (pPointerId[slot] == pointerId) {
+                pValid[slot] = false
+            }
             if (wordTapLen > 0) {
                 wordTapLen--
-                if (deletedStackLen == DELETED_STACK_CAP) {
-                    for (i in 0 until DELETED_STACK_CAP - 1) {
-                        deletedStackChar[i] = deletedStackChar[i + 1]
-                        deletedStackRawX[i] = deletedStackRawX[i + 1]
-                        deletedStackRawY[i] = deletedStackRawY[i + 1]
-                        deletedStackTimeMs[i] = deletedStackTimeMs[i + 1]
+                val poppedChar = wordTapCharIdx[wordTapLen]
+                if (poppedChar in 0..25) {
+                    if (deletedStackLen == DELETED_STACK_CAP) {
+                        for (i in 0 until DELETED_STACK_CAP - 1) {
+                            deletedStackChar[i] = deletedStackChar[i + 1]
+                            deletedStackRawX[i] = deletedStackRawX[i + 1]
+                            deletedStackRawY[i] = deletedStackRawY[i + 1]
+                            deletedStackTimeMs[i] = deletedStackTimeMs[i + 1]
+                        }
+                        deletedStackLen = DELETED_STACK_CAP - 1
                     }
-                    deletedStackLen = DELETED_STACK_CAP - 1
+                    val dSlot = deletedStackLen++
+                    deletedStackChar[dSlot] = poppedChar
+                    deletedStackRawX[dSlot] = wordTapRawX[wordTapLen]
+                    deletedStackRawY[dSlot] = wordTapRawY[wordTapLen]
+                    deletedStackTimeMs[dSlot] = System.currentTimeMillis()
                 }
-                val slot = deletedStackLen++
-                deletedStackChar[slot] = wordTapCharIdx[wordTapLen]
-                deletedStackRawX[slot] = wordTapRawX[wordTapLen]
-                deletedStackRawY[slot] = wordTapRawY[wordTapLen]
-                deletedStackTimeMs[slot] = System.currentTimeMillis()
             } else {
                 deletedStackLen = 0
             }
@@ -2391,6 +2656,7 @@ object TaskHitboxBridge {
                 }
             }
             if (diffCount != 1 || diffPos < 0 || wrongIdx !in 0..25 || rightIdx !in 0..25) return
+            if (wordTapCharIdx[diffPos] != wrongIdx) return
 
             var rightKey: Key? = null
             for (i in 0 until zoneCount) {
@@ -2519,6 +2785,14 @@ object TaskHitboxBridge {
     }
 
     @JvmStatic
+    fun getCharProbForTest(ch: Char): Float {
+        val cIdx = toAlphaChar(ch.code)?.let { it - 'a' } ?: return 0f
+        synchronized(stateLock) {
+            return charProbs[cIdx]
+        }
+    }
+
+    @JvmStatic
     fun getTargetZoneCopyForTest(keyboard: Keyboard?, ch: Char, out: RectF): Boolean {
         if (keyboard == null) return false
         val cIdx = toAlphaChar(ch.code)?.let { it - 'a' } ?: return false
@@ -2617,10 +2891,10 @@ object TaskHitboxBridge {
 
         val shouldPersist: Boolean
         synchronized(stateLock) {
-            rowBiasX[row] = (rowBiasX[row] * (1f - EMA_ALPHA) + normX.coerceIn(-0.35f, 0.35f) * EMA_ALPHA)
-                .coerceIn(-MAX_ADAPTIVE_BIAS_RATIO, MAX_ADAPTIVE_BIAS_RATIO)
-            rowBiasY[row] = (rowBiasY[row] * (1f - EMA_ALPHA) + normY.coerceIn(-0.35f, 0.35f) * EMA_ALPHA)
-                .coerceIn(-MAX_ADAPTIVE_BIAS_RATIO, MAX_ADAPTIVE_BIAS_RATIO)
+            rowBiasX[row] = (rowBiasX[row] * (1f - EMA_ALPHA) + normX.coerceIn(-0.25f, 0.25f) * EMA_ALPHA)
+                .coerceIn(-MAX_ADAPTIVE_BIAS_X, MAX_ADAPTIVE_BIAS_X)
+            rowBiasY[row] = (rowBiasY[row] * (1f - EMA_ALPHA) + normY.coerceIn(-0.25f, 0.25f) * EMA_ALPHA)
+                .coerceIn(MIN_ADAPTIVE_BIAS_Y, MAX_ADAPTIVE_BIAS_Y)
 
             if (keyIdx in 0..25) {
                 keyMeanDx[keyIdx] = (keyMeanDx[keyIdx] * (1f - EMA_KEY_ALPHA) + normX * EMA_KEY_ALPHA)
@@ -2628,28 +2902,34 @@ object TaskHitboxBridge {
                 keyMeanDy[keyIdx] = (keyMeanDy[keyIdx] * (1f - EMA_KEY_ALPHA) + normY * EMA_KEY_ALPHA)
                     .coerceIn(-MAX_KEY_DY, MAX_KEY_DY)
 
-                if (normX < -0.04f) {
-                    val leftGain = ((-normX - 0.04f) * 2.2f).coerceAtMost(MAX_KEY_GROW_X)
+                if (normX < -0.05f) {
+                    val leftGain = ((-normX - 0.05f) * 1.40f).coerceAtMost(MAX_KEY_GROW_X)
                     keyGrowLeft[keyIdx] = (keyGrowLeft[keyIdx] * (1f - EMA_KEY_ALPHA) + leftGain * EMA_KEY_ALPHA)
                         .coerceIn(0f, MAX_KEY_GROW_X)
                     keyGrowRight[keyIdx] = (keyGrowRight[keyIdx] * (1f - EMA_KEY_ALPHA * 0.5f)).coerceIn(0f, MAX_KEY_GROW_X)
-                } else if (normX > 0.04f) {
-                    val rightGain = ((normX - 0.04f) * 2.2f).coerceAtMost(MAX_KEY_GROW_X)
+                } else if (normX > 0.05f) {
+                    val rightGain = ((normX - 0.05f) * 1.40f).coerceAtMost(MAX_KEY_GROW_X)
                     keyGrowRight[keyIdx] = (keyGrowRight[keyIdx] * (1f - EMA_KEY_ALPHA) + rightGain * EMA_KEY_ALPHA)
                         .coerceIn(0f, MAX_KEY_GROW_X)
                     keyGrowLeft[keyIdx] = (keyGrowLeft[keyIdx] * (1f - EMA_KEY_ALPHA * 0.5f)).coerceIn(0f, MAX_KEY_GROW_X)
+                } else {
+                    keyGrowLeft[keyIdx] = (keyGrowLeft[keyIdx] * 0.985f).coerceIn(0f, MAX_KEY_GROW_X)
+                    keyGrowRight[keyIdx] = (keyGrowRight[keyIdx] * 0.985f).coerceIn(0f, MAX_KEY_GROW_X)
                 }
 
-                if (normY < -0.04f) {
-                    val topGain = ((-normY - 0.04f) * 1.8f).coerceAtMost(MAX_KEY_GROW_Y)
+                if (normY < -0.05f) {
+                    val topGain = ((-normY - 0.05f) * 1.15f).coerceAtMost(MAX_KEY_GROW_Y)
                     keyGrowTop[keyIdx] = (keyGrowTop[keyIdx] * (1f - EMA_KEY_ALPHA) + topGain * EMA_KEY_ALPHA)
                         .coerceIn(0f, MAX_KEY_GROW_Y)
                     keyGrowBottom[keyIdx] = (keyGrowBottom[keyIdx] * (1f - EMA_KEY_ALPHA * 0.5f)).coerceIn(0f, MAX_KEY_GROW_Y)
-                } else if (normY > 0.04f) {
-                    val botGain = ((normY - 0.04f) * 1.8f).coerceAtMost(MAX_KEY_GROW_Y)
+                } else if (normY > 0.05f) {
+                    val botGain = ((normY - 0.05f) * 1.15f).coerceAtMost(MAX_KEY_GROW_Y)
                     keyGrowBottom[keyIdx] = (keyGrowBottom[keyIdx] * (1f - EMA_KEY_ALPHA) + botGain * EMA_KEY_ALPHA)
                         .coerceIn(0f, MAX_KEY_GROW_Y)
                     keyGrowTop[keyIdx] = (keyGrowTop[keyIdx] * (1f - EMA_KEY_ALPHA * 0.5f)).coerceIn(0f, MAX_KEY_GROW_Y)
+                } else {
+                    keyGrowTop[keyIdx] = (keyGrowTop[keyIdx] * 0.985f).coerceIn(0f, MAX_KEY_GROW_Y)
+                    keyGrowBottom[keyIdx] = (keyGrowBottom[keyIdx] * 0.985f).coerceIn(0f, MAX_KEY_GROW_Y)
                 }
 
                 if (abs(normX) <= 0.38f && abs(normY) <= 0.38f) {
@@ -2731,6 +3011,7 @@ object TaskHitboxBridge {
 
         loaderExecutor.execute {
             ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
+                putInt(KEY_PROFILE_SCHEMA, PROFILE_SCHEMA_VERSION)
                 putInt(KEY_SAMPLES, copySamples)
                 putInt(KEY_LEARNED_PAIRS, copyPairs)
                 putInt(KEY_BLOCKED_REVERTS, copyBlocked)
