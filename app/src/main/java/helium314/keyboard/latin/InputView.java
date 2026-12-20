@@ -113,16 +113,42 @@ public final class InputView extends FrameLayout {
                 androidx.core.graphics.ColorUtils.calculateLuminance(colors.get(ColorType.MAIN_BACKGROUND)) < 0.5) != null;
         if (!hasCustomBg && frame != null) {
             final float density = getResources().getDisplayMetrics().density;
+            final float topR = 22f * density;
             final int baseBg = colors.get(ColorType.MAIN_BACKGROUND);
             final boolean isDark = androidx.core.graphics.ColorUtils.calculateLuminance(baseBg) < 0.5;
-            final android.graphics.drawable.ColorDrawable fill = new android.graphics.drawable.ColorDrawable(baseBg);
-            final android.graphics.drawable.ColorDrawable hairline =
-                    new android.graphics.drawable.ColorDrawable(isDark ? 0x16FFFFFF : 0x18000000);
-            final android.graphics.drawable.LayerDrawable deck =
-                    new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{hairline, fill});
-            deck.setLayerInset(1, 0, Math.max(1, Math.round(0.5f * density)), 0, 0);
+            final android.graphics.drawable.GradientDrawable deck =
+                    new android.graphics.drawable.GradientDrawable();
+            deck.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            deck.setColor(baseBg);
+            deck.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
+            deck.setStroke(
+                    Math.max(1, Math.round(0.75f * density)),
+                    isDark ? 0x24FFFFFF : 0xD8FFFFFF
+            );
             frame.setBackground(deck);
-            frame.setClipToOutline(false);
+            frame.setElevation(14f * density);
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                final int shadowCol = isDark ? 0xB8000000 : 0x58000000;
+                frame.setOutlineAmbientShadowColor(shadowCol);
+                frame.setOutlineSpotShadowColor(shadowCol);
+            }
+            frame.setClipToOutline(true);
+            frame.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, android.graphics.Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight() + Math.round(topR), topR);
+                }
+            });
+
+            // Transparent top shadow overhang so 3D hardware shadow casts cleanly over the app above
+            final int topOverhang = Math.round(10f * density);
+            setClipChildren(false);
+            setClipToPadding(false);
+            if (getPaddingTop() != topOverhang) {
+                setPadding(getPaddingLeft(), topOverhang, getPaddingRight(), getPaddingBottom());
+            }
+            setBackgroundColor(android.graphics.Color.TRANSPARENT);
+
             final int sidePad = Math.round(3f * density);
             final View wrapper = findViewById(R.id.keyboard_view_wrapper);
             if (wrapper != null && (wrapper.getPaddingLeft() != sidePad || wrapper.getPaddingRight() != sidePad)) {
@@ -130,6 +156,10 @@ public final class InputView extends FrameLayout {
             }
         } else if (frame != null) {
             frame.setClipToOutline(false);
+            frame.setElevation(0f);
+            if (getPaddingTop() != 0) {
+                setPadding(getPaddingLeft(), 0, getPaddingRight(), getPaddingBottom());
+            }
             colors.setBackground(frame, ColorType.MAIN_BACKGROUND);
         }
 
