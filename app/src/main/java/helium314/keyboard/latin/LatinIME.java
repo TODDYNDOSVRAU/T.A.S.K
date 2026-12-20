@@ -936,6 +936,7 @@ public class LatinIME extends InputMethodService implements
         super.onWindowHidden();
         Log.i(TAG, "onWindowHidden");
         com.tal.task.TaskHitboxBridge.onWindowHidden();
+        dismissDeleteSwipeUndo();
         mLastTaskSyncText = null;
         closeMainKeyboard();
         clearNavigationBarColor();
@@ -958,6 +959,7 @@ public class LatinIME extends InputMethodService implements
     private void cleanupInternalStateForFinishInput() {
         // Remove pending messages related to update suggestions
         mHandler.cancelUpdateSuggestionStrip();
+        dismissDeleteSwipeUndo();
         // Should do the following in onFinishInputInternal but until JB MR2 it's not called :(
         mInputLogic.finishInput();
         mKeyboardActionListener.resetMetaState();
@@ -1580,6 +1582,23 @@ public class LatinIME extends InputMethodService implements
     //  related to handling of hardware key events that we may want to implement in the future:
     //  boolean onKeyLongPress(final int keyCode, final KeyEvent event);
     //  boolean onKeyMultiple(final int keyCode, final int count, final KeyEvent event);
+
+    public void showDeleteSwipeUndo(@NonNull final Runnable onUndo) {
+        if (mSuggestionStripView == null || !hasSuggestionStripView()) {
+            return;
+        }
+        mHandler.cancelUpdateSuggestionStrip();
+        mSuggestionStripView.showDeleteSwipeUndo(() -> {
+            onUndo.run();
+            return Unit.INSTANCE;
+        });
+    }
+
+    public void dismissDeleteSwipeUndo() {
+        if (mSuggestionStripView != null) {
+            mSuggestionStripView.dismissDeleteSwipeUndo();
+        }
+    }
 
     public ClipboardHistoryManager getClipboardHistoryManager() {
         return mClipboardHistoryManager;

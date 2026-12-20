@@ -3,7 +3,9 @@ package helium314.keyboard.keyboard;
 
 import android.os.SystemClock;
 
+import helium314.keyboard.event.HapticEvent;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
+import helium314.keyboard.latin.AudioAndHapticFeedbackManager;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.settings.Settings;
 import helium314.keyboard.latin.settings.SettingsValues;
@@ -117,6 +119,7 @@ public class TouchpadHandler {
             boolean positive = mTouchpadAccX > 0;
             int direction = positive ? KeyCode.ARROW_RIGHT : KeyCode.ARROW_LEFT;
             mListener.onCodeInput(direction, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false);
+            AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(null, HapticEvent.GESTURE_MOVE);
             mTouchpadAccX -= (positive ? moveThreshold : -moveThreshold);
         }
 
@@ -125,6 +128,7 @@ public class TouchpadHandler {
             boolean positive = mTouchpadAccY > 0;
             int direction = positive ? KeyCode.ARROW_DOWN : KeyCode.ARROW_UP;
             mListener.onCodeInput(direction, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false);
+            AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(null, HapticEvent.GESTURE_MOVE);
             mTouchpadAccY -= (positive ? moveThreshold : -moveThreshold);
         }
     }
@@ -148,6 +152,7 @@ public class TouchpadHandler {
                 int keyCode = getKeyCodeForDirection(mCurrentScrollDirection);
 
                 mListener.onCodeInput(keyCode, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false);
+                AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(null, HapticEvent.GESTURE_MOVE);
 
                 mCurrentScrollDelay = Math.max(MIN_EDGE_ACCELERATION_DELAY, (long) (mCurrentScrollDelay * EDGE_ACCELERATION_FACTOR));
 

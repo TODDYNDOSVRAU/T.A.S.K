@@ -51,6 +51,10 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     private var initialSubtype: InputMethodSubtype? = null
     private var subtypeSwitchCount = 0
 
+    // One-tap inline undo snapshot for Backspace delete-swipe
+    private val deleteUndoState = com.tal.task.TaskDeleteUndoState()
+    private var isCommittingDeleteSwipe = false
+
     override fun onPressKey(primaryCode: Int, repeatCount: Int, pointerCount: Int, hapticEvent: HapticEvent) {
         metaOnPressKey(primaryCode)
         keyboardSwitcher.onPressKey(primaryCode, pointerCount, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
@@ -134,6 +138,9 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         }
         if (Settings.getValues().mIsLocked && KeyCode.isIsBlockedWhenLocked(primaryCode))
             return
+        if (!isCommittingDeleteSwipe) {
+            clearDeleteSwipeUndo()
+        }
         val mkv = keyboardSwitcher.mainKeyboardView
 
         // checking if the character is a combining accent
@@ -154,7 +161,10 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         metaAfterCodeInput(primaryCode)
     }
 
-    override fun onTextInput(text: String?) = latinIME.onTextInput(text)
+    override fun onTextInput(text: String?) {
+        clearDeleteSwipeUndo()
+        latinIME.onTextInput(text)
+    }
 
     override fun onContent(content: InputContentInfoCompat) {
         val editorInfo = latinIME.currentInputEditorInfo
@@ -166,7 +176,10 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         }
     }
 
-    override fun onStartBatchInput() = latinIME.onStartBatchInput()
+    override fun onStartBatchInput() {
+        clearDeleteSwipeUndo()
+        latinIME.onStartBatchInput()
+    }
 
     override fun onUpdateBatchInput(batchPointers: InputPointers?) = latinIME.onUpdateBatchInput(batchPointers)
 
@@ -183,11 +196,11 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     override fun onCustomRequest(request: KeyboardActionListener.CustomAction) = when (request) {
         KeyboardActionListener.CustomAction.SHOW_INPUT_METHOD_PICKER -> latinIME.showInputPickerDialog()
         KeyboardActionListener.CustomAction.TOUCHPAD_ON -> {
-            keyboardSwitcher.mainKeyboardView?.alpha = 0.5f
+            keyboardSwitcher.mainKeyboardView?.setTrackpadVisualMode(true)
             true
         }
         KeyboardActionListener.CustomAction.TOUCHPAD_OFF -> {
-            keyboardSwitcher.mainKeyboardView?.alpha = 1f
+            keyboardSwitcher.mainKeyboardView?.setTrackpadVisualMode(false)
             true
         }
         KeyboardActionListener.CustomAction.PERFORM_HAPTIC -> {
@@ -197,7 +210,10 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     override fun onHorizontalSpaceSwipe(steps: Int): Boolean = when (Settings.getValues().mSpaceSwipeHorizontal) {
-        KeyboardActionListener.SwipeAction.MOVE_CURSOR -> onMoveCursorHorizontally(steps)
+        KeyboardActionListener.SwipeAction.MOVE_CURSOR -> {
+            keyboardSwitcher.mainKeyboardView?.setTrackpadVisualMode(true)
+            onMoveCursorHorizontally(steps)
+        }
         KeyboardActionListener.SwipeAction.SWITCH_LANGUAGE -> onLanguageSlide(steps)
         KeyboardActionListener.SwipeAction.TOGGLE_NUMPAD -> {
             toggleLayout(LayoutDirective.Utility.NUMPAD, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
@@ -211,7 +227,10 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     override fun onVerticalSpaceSwipe(steps: Int): Boolean = when (Settings.getValues().mSpaceSwipeVertical) {
-        KeyboardActionListener.SwipeAction.MOVE_CURSOR -> onMoveCursorVertically(steps)
+        KeyboardActionListener.SwipeAction.MOVE_CURSOR -> {
+            keyboardSwitcher.mainKeyboardView?.setTrackpadVisualMode(true)
+            onMoveCursorVertically(steps)
+        }
         KeyboardActionListener.SwipeAction.SWITCH_LANGUAGE -> onLanguageSlide(steps)
         KeyboardActionListener.SwipeAction.TOGGLE_NUMPAD -> {
             toggleLayout(LayoutDirective.Utility.NUMPAD, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
@@ -242,6 +261,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     override fun onEndSpaceSwipe() {
+        keyboardSwitcher.mainKeyboardView?.setTrackpadVisualMode(false)
         initialSubtype = null
         subtypeSwitchCount = 0
     }
@@ -255,6 +275,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     override fun onMoveDeletePointer(steps: Int) {
+        clearDeleteSwipeUndo()
         inputLogic.finishInput()
         val end = connection.expectedSelectionEnd
         val actualSteps = actualSteps(steps)
@@ -278,8 +299,29 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     override fun onUpWithDeletePointerActive() {
         if (!connection.hasSelection()) return
+        val deletedText = connection.getSelectedText(0)?.toString()
         inputLogic.finishInput()
-        onCodeInput(KeyCode.DELETE, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
+        isCommittingDeleteSwipe = true
+        try {
+            onCodeInput(KeyCode.DELETE, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
+        } finally {
+            isCommittingDeleteSwipe = false
+        }
+        if (deleteUndoState.capture(deletedText)) {
+            latinIME.showDeleteSwipeUndo { restoreDeleteSwipeUndo() }
+        }
+    }
+
+    private fun restoreDeleteSwipeUndo() {
+        val textToRestore = deleteUndoState.consume() ?: return
+        inputLogic.finishInput()
+        connection.commitText(textToRestore, 1)
+    }
+
+    private fun clearDeleteSwipeUndo() {
+        if (!deleteUndoState.hasPendingUndo) return
+        deleteUndoState.dismiss()
+        latinIME.dismissDeleteSwipeUndo()
     }
 
     override fun resetMetaState() {

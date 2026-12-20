@@ -5,6 +5,7 @@ package helium314.keyboard.keyboard.clipboard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Color
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
@@ -12,6 +13,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.KeyboardActionListener
@@ -99,13 +101,15 @@ class ClipboardHistoryView @JvmOverloads constructor(
             placeholderView = this@ClipboardHistoryView.placeholderView
         }
         val clipboardStrip = KeyboardSwitcher.getInstance().clipboardStrip!!
+        clipboardStrip.setBackgroundColor(Color.TRANSPARENT)
+        (clipboardStrip.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
         getEnabledClipboardToolbarKeys(context.prefs()).forEach {
             val key = createToolbarKey(context, it)
             clipboardStrip.addView(key)
             key.setOnClickListener(this@ClipboardHistoryView)
             key.setOnLongClickListener(this@ClipboardHistoryView)
             colors.setColor(key, ColorType.TOOL_BAR_KEY)
-            colors.setBackground(key, ColorType.STRIP_BACKGROUND)
+            key.setBackgroundColor(Color.TRANSPARENT)
             toolbarKeys.add(key)
         }
     }
@@ -161,8 +165,8 @@ class ClipboardHistoryView @JvmOverloads constructor(
 
         placeholderView.apply {
             KeyboardTypeface.applyToTextView(this)
-            setTextColor(params.mTextColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, params.mLabelSize.toFloat() * 2)
+            setTextColor(ColorUtils.setAlphaComponent(params.mTextColor, 165))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         }
         clipboardRecyclerView.apply {
             adapter = clipboardAdapter

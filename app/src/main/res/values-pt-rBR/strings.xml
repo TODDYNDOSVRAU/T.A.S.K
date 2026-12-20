@@ -555,4 +555,5 @@
     <string name="gesture_data_add_key">Adicionar tecla à barra de ferramentas</string>
     <string name="gesture_data_no_known_dict">A coleta em segundo plano só registra palavras provenientes de dicionários integrados ou disponíveis no &lt;a href=%s&gt;repositório de dicionários&lt;/a&gt;. No momento, você não tem nenhum dicionário desse tipo ativado.</string>
     <string name="gesture_data_swipe_o_scope">Ferramenta para visualizar dados de gestos: &lt;a href=%s&gt;Swipe-O-Scope&lt;/a&gt;</string>
+    <string name="task_undo_delete_swipe">Desfazer</string>
 </resources>

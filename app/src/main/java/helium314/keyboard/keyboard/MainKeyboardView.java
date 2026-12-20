@@ -620,11 +620,13 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     }
 
     public void closing() {
+        resetTrackpadVisualModeImmediate();
         cancelAllOngoingEvents();
         mPopupKeysKeyboardCache.clear();
     }
 
     public void onHideWindow() {
+        resetTrackpadVisualModeImmediate();
         onDismissPopupKeysPanel();
         final MainKeyboardAccessibilityDelegate accessibilityDelegate = mAccessibilityDelegate;
         if (accessibilityDelegate != null
@@ -705,7 +707,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     protected void onDrawKeyTopVisuals(@NonNull final Key key, @NonNull final Canvas canvas,
             @NonNull final Paint paint, @NonNull final KeyDrawParams params) {
         if (key.altCodeWhileTyping() && key.isEnabled()) {
-            params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE;
+            params.mAnimAlpha = Math.round(Constants.Color.ALPHA_OPAQUE * getTrackpadLabelAlpha());
         }
         super.onDrawKeyTopVisuals(key, canvas, paint, params);
         final int code = key.getCode();
@@ -835,7 +837,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
             paint.clearShadowLayer();
         }
         paint.setColor(mLanguageOnSpacebarTextColor);
-        paint.setAlpha(Math.min(mLanguageOnSpacebarAnimAlpha, 162));
+        paint.setAlpha(Math.round(Math.min(mLanguageOnSpacebarAnimAlpha, 162) * getTrackpadLabelAlpha()));
         if (!fitsTextIntoWidth(width, spaceText, paint)) {
             final float textWidth = TypefaceUtils.getStringWidth(spaceText, paint);
             paint.setTextScaleX((width - mLanguageOnSpacebarHorizontalMargin * 2) / textWidth);

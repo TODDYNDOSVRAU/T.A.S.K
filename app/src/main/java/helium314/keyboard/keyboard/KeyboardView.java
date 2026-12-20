@@ -8,6 +8,7 @@ package helium314.keyboard.keyboard;
 
 import static helium314.keyboard.keyboard.KeyboardTheme.STYLE_ROUNDED;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Bitmap;
@@ -28,6 +29,7 @@ import android.os.Build;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.animation.PathInterpolator;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -129,6 +131,12 @@ public class KeyboardView extends View {
     private ColorFilter mActionIconColorFilter;
     @Nullable
     private ColorFilter mPrimaryGlyphIconFilter;
+    @Nullable
+    private ColorFilter mPopupSelectedIconFilter;
+    private float mTrackpadLabelAlpha = 1.0f;
+    private boolean mTrackpadVisualActive = false;
+    @Nullable
+    private ValueAnimator mTrackpadAlphaAnimator;
 
     public KeyboardView(final Context context, final AttributeSet attrs) {
         this(context, attrs, R.attr.keyboardViewStyle);
@@ -237,6 +245,8 @@ public class KeyboardView extends View {
                 mActionGlyphColor, BlendModeCompat.SRC_IN);
         mPrimaryGlyphIconFilter = BlendModeColorFilterCompat.createBlendModeColorFilterCompat(
                 mPrimaryGlyphColor, BlendModeCompat.SRC_IN);
+        mPopupSelectedIconFilter = BlendModeColorFilterCompat.createBlendModeColorFilterCompat(
+                0xFFF2F2F0, BlendModeCompat.SRC_IN);
         mKeyScaleForText = (float) Math.sqrt(1 / Settings.getValues().mKeyboardHeightScale);
         int scale = Math.min(2 * keyboard.mMostCommonKeyWidth, keyboard.mMostCommonKeyHeight - keyboard.mVerticalGap);
         int scaledKeySize = (int) (scale * mKeyScaleForText);
@@ -426,7 +436,7 @@ public class KeyboardView extends View {
         final KeyDrawParams params = (attr == null)
                 ? mKeyDrawParams
                 : mTempKeyDrawParams.copyFromAndUpdate(mKeyDrawParams, scaledTextHeight, attr);
-        params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE;
+        params.mAnimAlpha = Math.round(Constants.Color.ALPHA_OPAQUE * mTrackpadLabelAlpha);
 
         if (!key.isSpacer()) {
             final Drawable background = key.selectBackgroundDrawable(
@@ -546,9 +556,22 @@ public class KeyboardView extends View {
                 final float barH = Math.max(2f, 2f * density);
                 final float cx = (left + right) * 0.5f;
                 final float cy = capBottom - 5.5f * density;
-                mKeyCapPaint.setColor(0xFF080808);
+                mKeyCapPaint.setColor(ColorUtils.setAlphaComponent(0xFF080808,
+                        Math.round(Constants.Color.ALPHA_OPAQUE * mTrackpadLabelAlpha)));
                 mKeyCapRect.set(cx - barW * 0.5f, cy - barH * 0.5f, cx + barW * 0.5f, cy + barH * 0.5f);
                 canvas.drawRoundRect(mKeyCapRect, barH * 0.5f, barH * 0.5f, mKeyCapPaint);
+            }
+            return;
+        }
+        if (this instanceof PopupKeysKeyboardView) {
+            if (key.isPressed()) {
+                final float inset = Math.min(3f * mDensity, Math.min(keyWidth, keyHeight) * 0.10f);
+                final float radius = 7f * mDensity;
+                mKeyCapPaint.setStyle(Paint.Style.FILL);
+                mKeyCapPaint.setColor(0xFF0D6C74);
+                mKeyCapRect.set(inset, inset, Math.max(inset + mDp1, keyWidth - inset),
+                        Math.max(inset + mDp1, keyHeight - inset));
+                canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
             }
             return;
         }
@@ -648,7 +671,7 @@ public class KeyboardView extends View {
                 else if (this instanceof EmojiPageKeyboardView)
                     paint.setColor(mColors.get(ColorType.EMOJI_KEY_TEXT));
                 else if (this instanceof PopupKeysKeyboardView)
-                    paint.setColor(mColors.get(ColorType.POPUP_KEY_TEXT));
+                    paint.setColor(key.isPressed() ? 0xFFF2F2F0 : mColors.get(ColorType.POPUP_KEY_TEXT));
                 else
                     paint.setColor(key.selectTextColor(params));
                 // Set a drop shadow for the text if the shadow radius is positive value.
@@ -752,6 +775,7 @@ public class KeyboardView extends View {
                                       ? iconSize * 0.5f
                                       : params.mHintLabelVerticalAdjustment * iconSize;
             hintIcon.setColorFilter(key.selectHintTextColor(params), PorterDuff.Mode.MULTIPLY);
+            hintIcon.setAlpha(params.mAnimAlpha);
             drawIcon(canvas, hintIcon, (int)hintX, (int)(hintBaseline + adjustmentY), iconSize, iconSize);
         } else if (key.getPopupKeys() != null && ! key.hasNoPanelAutoPopupKey()
                         && (key.hasActionKeyBackground() || key.getBackgroundType() == Key.BACKGROUND_TYPE_FUNCTIONAL)) {
@@ -787,6 +811,7 @@ public class KeyboardView extends View {
         paint.setTypeface(params.mTypeface);
         paint.setTextSize(params.mHintLetterSize);
         paint.setColor(params.mHintLabelColor);
+        blendAlpha(paint, params.mAnimAlpha);
         paint.setTextAlign(Align.CENTER);
         if (mColors.getThemeStyle().equals(STYLE_ROUNDED)) {
             if (key.getBackgroundType() == Key.BACKGROUND_TYPE_SPACEBAR)
@@ -851,9 +876,68 @@ public class KeyboardView extends View {
         invalidate(x, y, x + key.getWidth(), y + key.getHeight());
     }
 
+    public float getTrackpadLabelAlpha() {
+        return mTrackpadLabelAlpha;
+    }
+
+    public boolean isTrackpadVisualModeActive() {
+        return mTrackpadVisualActive;
+    }
+
+    /**
+     * Smoothly fades key labels, icons, and hints while keeping matte keycap geometry solid,
+     * turning the keyboard into a clean tactile trackpad during spacebar cursor gliding.
+     */
+    public void setTrackpadVisualMode(final boolean active) {
+        if (this instanceof PopupKeysKeyboardView
+                || this instanceof MoreSuggestionsView
+                || this instanceof EmojiPageKeyboardView) {
+            return;
+        }
+        if (mTrackpadVisualActive == active) {
+            return;
+        }
+        mTrackpadVisualActive = active;
+        final float targetAlpha = active
+                ? com.tal.task.TaskTrackpadHelper.TRACKPAD_DIMMED_LABEL_ALPHA
+                : 1.0f;
+        if (mTrackpadAlphaAnimator != null) {
+            mTrackpadAlphaAnimator.cancel();
+            mTrackpadAlphaAnimator = null;
+        }
+        if (helium314.keyboard.keyboard.internal.KeyPreviewChoreographer.isImeReduceMotionEnabled(getContext())) {
+            mTrackpadLabelAlpha = targetAlpha;
+            invalidateAllKeys();
+            return;
+        }
+        final ValueAnimator animator = ValueAnimator.ofFloat(mTrackpadLabelAlpha, targetAlpha);
+        animator.setDuration(com.tal.task.TaskTrackpadHelper.TRACKPAD_FADE_DURATION_MS);
+        animator.setInterpolator(new PathInterpolator(0.2f, 0.8f, 0.2f, 1.0f));
+        animator.addUpdateListener(anim -> {
+            mTrackpadLabelAlpha = (Float) anim.getAnimatedValue();
+            invalidateAllKeys();
+        });
+        mTrackpadAlphaAnimator = animator;
+        animator.start();
+    }
+
+    public void resetTrackpadVisualModeImmediate() {
+        if (mTrackpadAlphaAnimator != null) {
+            mTrackpadAlphaAnimator.cancel();
+            mTrackpadAlphaAnimator = null;
+        }
+        final boolean changed = mTrackpadVisualActive || mTrackpadLabelAlpha != 1.0f;
+        mTrackpadVisualActive = false;
+        mTrackpadLabelAlpha = 1.0f;
+        if (changed) {
+            invalidateAllKeys();
+        }
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        resetTrackpadVisualModeImmediate();
         freeOffscreenBuffer();
     }
 
@@ -886,7 +970,11 @@ public class KeyboardView extends View {
         } else if (key.getBackgroundType() != Key.BACKGROUND_TYPE_NORMAL) {
             mColors.setColor(icon, ColorType.KEY_ICON);
         } else if (this instanceof PopupKeysKeyboardView) {
-            mColors.setColor(icon, ColorType.POPUP_KEY_ICON);
+            if (key.isPressed() && mPopupSelectedIconFilter != null) {
+                icon.setColorFilter(mPopupSelectedIconFilter);
+            } else {
+                mColors.setColor(icon, ColorType.POPUP_KEY_ICON);
+            }
         } else if (key.getCode() == Constants.CODE_SPACE || key.getCode() == KeyCode.ZWNJ) {
             // set color of default number pad space bar icon for Holo style, or for zero-width non-joiner (zwnj) on some layouts like nepal
             mColors.setColor(icon, ColorType.KEY_ICON);

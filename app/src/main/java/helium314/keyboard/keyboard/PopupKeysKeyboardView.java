@@ -16,13 +16,17 @@ import android.util.AttributeSet;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.PathInterpolator;
 
 import androidx.annotation.NonNull;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
 import helium314.keyboard.accessibility.PopupKeysKeyboardAccessibilityDelegate;
+import helium314.keyboard.event.HapticEvent;
 import helium314.keyboard.keyboard.internal.KeyDrawParams;
+import helium314.keyboard.keyboard.internal.KeyPreviewChoreographer;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
+import helium314.keyboard.latin.AudioAndHapticFeedbackManager;
 import helium314.keyboard.latin.R;
 import helium314.keyboard.latin.RichInputMethodManager;
 import helium314.keyboard.latin.common.Constants;
@@ -106,10 +110,10 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
                 : 0xFFFFFFFF;
         final android.graphics.drawable.GradientDrawable panel = new android.graphics.drawable.GradientDrawable();
         panel.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        panel.setCornerRadius(10f * density);
+        panel.setCornerRadius(12f * density);
         panel.setColor(panelFill);
         setBackground(panel);
-        setElevation(8f * density);
+        setElevation(10f * density);
         mKeyDetector.setKeyboard(
                 keyboard, -getPaddingLeft(), -getPaddingTop() + getVerticalCorrection());
         if (AccessibilityUtils.Companion.getInstance().isAccessibilityEnabled()) {
@@ -192,6 +196,27 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
         mOriginX = panelFinalX;
         mOriginY = y + container.getPaddingTop() + (int) getY();
         controller.onShowPopupKeysPanel(this);
+        container.animate().cancel();
+        if (KeyPreviewChoreographer.isImeReduceMotionEnabled(getContext())) {
+            container.setScaleX(1f);
+            container.setScaleY(1f);
+            container.setAlpha(1f);
+        } else {
+            final float anchorPivotX = Math.max(0f,
+                    Math.min(container.getMeasuredWidth(), (pointX + CoordinateUtils.x(mCoordinates)) - containerX));
+            container.setPivotX(anchorPivotX);
+            container.setPivotY(container.getMeasuredHeight());
+            container.setScaleX(0.90f);
+            container.setScaleY(0.90f);
+            container.setAlpha(0f);
+            container.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .alpha(1f)
+                    .setDuration(130L)
+                    .setInterpolator(new PathInterpolator(0.2f, 0.85f, 0.2f, 1.0f))
+                    .start();
+        }
         final PopupKeysKeyboardAccessibilityDelegate accessibilityDelegate = mAccessibilityDelegate;
         if (accessibilityDelegate != null
                 && AccessibilityUtils.Companion.getInstance().isAccessibilityEnabled()) {
@@ -275,6 +300,10 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
         if (newKey != null) {
             updatePressKeyGraphics(newKey);
             invalidateKey(newKey);
+            if (oldKey != null) {
+                AudioAndHapticFeedbackManager.getInstance()
+                        .performHapticFeedback(this, HapticEvent.GESTURE_MOVE);
+            }
         }
         return newKey;
     }
@@ -294,6 +323,11 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
         if (!isShowingInParent()) {
             return;
         }
+        final View container = getContainerView();
+        container.animate().cancel();
+        container.setScaleX(1f);
+        container.setScaleY(1f);
+        container.setAlpha(1f);
         final PopupKeysKeyboardAccessibilityDelegate accessibilityDelegate = mAccessibilityDelegate;
         if (accessibilityDelegate != null
                 && AccessibilityUtils.Companion.getInstance().isAccessibilityEnabled()) {

@@ -5,12 +5,15 @@ package helium314.keyboard.latin
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import androidx.core.graphics.ColorUtils
 import helium314.keyboard.keyboard.KeyboardActionListener
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
@@ -93,12 +96,32 @@ class KeyboardWrapperView @JvmOverloads constructor(
         }
 
         val colors = Settings.getValues().mColors
-        colors.setColor(stopOneHandedModeBtn, ColorType.ONE_HANDED_MODE_BUTTON)
-        colors.setColor(switchOneHandedModeBtn, ColorType.ONE_HANDED_MODE_BUTTON)
-        colors.setColor(resizeOneHandedModeBtn, ColorType.ONE_HANDED_MODE_BUTTON)
-        colors.setBackground(stopOneHandedModeBtn, ColorType.ONE_HANDED_MODE_BUTTON)
-        colors.setBackground(switchOneHandedModeBtn, ColorType.ONE_HANDED_MODE_BUTTON)
-        colors.setBackground(resizeOneHandedModeBtn, ColorType.ONE_HANDED_MODE_BUTTON)
+        val density = context.resources.displayMetrics.density
+        val btnColor = colors.get(ColorType.KEY_BACKGROUND)
+        val isDark = ColorUtils.calculateLuminance(btnColor) < 0.5
+        val iconColor = colors.get(ColorType.KEY_TEXT)
+        val radius = 10f * density
+        val lipPx = (1.15f * density).toInt().coerceAtLeast(1)
+        val padPx = (8f * density).toInt()
+        listOf(stopOneHandedModeBtn, switchOneHandedModeBtn, resizeOneHandedModeBtn).forEach { btn ->
+            val shadowLayer = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(if (isDark) 0x78000000 else 0x30000000)
+            }
+            val faceLayer = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(btnColor)
+            }
+            val matteBtnBg = LayerDrawable(arrayOf(shadowLayer, faceLayer)).apply {
+                setLayerInset(0, 0, lipPx, 0, 0)
+                setLayerInset(1, 0, 0, 0, lipPx)
+            }
+            btn.background = matteBtnBg
+            btn.setColorFilter(iconColor)
+            btn.setPadding(padPx, padPx, padPx, padPx)
+        }
     }
 
     @SuppressLint("RtlHardcoded")

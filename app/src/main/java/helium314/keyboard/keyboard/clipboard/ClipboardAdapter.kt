@@ -5,15 +5,18 @@ package helium314.keyboard.keyboard.clipboard
 import android.annotation.SuppressLint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
+import helium314.keyboard.keyboard.internal.KeyPreviewChoreographer
 import helium314.keyboard.latin.ClipboardHistoryEntry
 import helium314.keyboard.latin.ClipboardHistoryManager
 import helium314.keyboard.latin.R
@@ -60,20 +63,28 @@ class ClipboardAdapter(
             val density = view.resources.displayMetrics.density
             val cardColor = colors.get(ColorType.KEY_BACKGROUND)
             val isDarkCard = ColorUtils.calculateLuminance(cardColor) < 0.5
-            val higCardBg = GradientDrawable().apply {
+            val radius = 10f * density
+            val lipPx = (1.15f * density).toInt().coerceAtLeast(1)
+            val shadowLayer = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 12f * density
+                cornerRadius = radius
+                setColor(if (isDarkCard) 0x78000000 else 0x30000000)
+            }
+            val faceLayer = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
                 setColor(cardColor)
-                setStroke(
-                    (0.75f * density).toInt().coerceAtLeast(1),
-                    if (isDarkCard) 0x22F2F2F0.toInt() else 0x1C080808.toInt()
-                )
+            }
+            // Borderless solid matte card with 1 dp physical bottom drop-lip matching main keycaps
+            val matteCardBg = LayerDrawable(arrayOf(shadowLayer, faceLayer)).apply {
+                setLayerInset(0, 0, lipPx, 0, 0)
+                setLayerInset(1, 0, 0, 0, lipPx)
             }
             view.apply {
                 setOnClickListener(this@ViewHolder)
                 setOnTouchListener(this@ViewHolder)
                 setOnLongClickListener(this@ViewHolder)
-                background = higCardBg
+                background = matteCardBg
                 isHapticFeedbackEnabled = false
             }
             pinnedIconView = view.findViewById<ImageView>(R.id.clipboard_entry_pinned_icon).apply {
@@ -105,8 +116,33 @@ class ClipboardAdapter(
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(view: View, event: MotionEvent): Boolean {
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                keyEventListener.onKeyDown(view.tag as Long)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    keyEventListener.onKeyDown(view.tag as Long)
+                    if (!KeyPreviewChoreographer.isImeReduceMotionEnabled(view.context)) {
+                        view.animate().cancel()
+                        view.animate()
+                            .scaleX(0.97f)
+                            .scaleY(0.97f)
+                            .setDuration(65L)
+                            .setInterpolator(PathInterpolator(0.2f, 0.8f, 0.2f, 1.0f))
+                            .start()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.animate().cancel()
+                    if (KeyPreviewChoreographer.isImeReduceMotionEnabled(view.context)) {
+                        view.scaleX = 1f
+                        view.scaleY = 1f
+                    } else {
+                        view.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(110L)
+                            .setInterpolator(PathInterpolator(0.2f, 0.8f, 0.2f, 1.0f))
+                            .start()
+                    }
+                }
             }
             return false
         }

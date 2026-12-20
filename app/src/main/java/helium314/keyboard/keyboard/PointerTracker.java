@@ -981,30 +981,48 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
             // Touchpad mode
             mTouchpadHandler.enableTouchpadMove(x, y, sListener);
 
-            // Vertical movement (2D trackpad after 250 ms hold or active vertical swipe)
-            int stepsY = dY / sPointerStep;
-            if (stepsY != 0 && abs(dX) < abs(dY) && !mInHorizontalSwipe
-                    && (mInVerticalSwipe || SystemClock.elapsedRealtime() - mStartTime >= 250L)) {
+            final boolean is2dCursorMode =
+                    sv.mSpaceSwipeHorizontal == KeyboardActionListener.SwipeAction.MOVE_CURSOR
+                    && sv.mSpaceSwipeVertical == KeyboardActionListener.SwipeAction.MOVE_CURSOR;
+            final long elapsedSinceDown = SystemClock.elapsedRealtime() - mStartTime;
+
+            // Vertical movement (seamless 2D cursor glide when both axes move cursor)
+            final int stepsY = com.tal.task.TaskTrackpadHelper.resolveVerticalSteps(
+                    dX, dY, sPointerStep, mInHorizontalSwipe, mInVerticalSwipe,
+                    elapsedSinceDown, is2dCursorMode);
+            if (stepsY != 0) {
                 if (!mInVerticalSwipe) {
                     sTimerProxy.cancelKeyTimersOf(this);
                     mInVerticalSwipe = true;
                 } else if (oneShotSwipe(sv.mSpaceSwipeVertical)) return;
                 if (sListener.onVerticalSpaceSwipe(stepsY)) {
-                    mStartY += stepsY * sPointerStep;
+                    final int vertStepPx = is2dCursorMode
+                            ? com.tal.task.TaskTrackpadHelper.computeVerticalStepThreshold(sPointerStep)
+                            : sPointerStep;
+                    mStartY += stepsY * vertStepPx;
+                    if (is2dCursorMode) {
+                        // Gently re-anchor X so diagonal drift does not fire stray horizontal steps
+                        mStartX = x;
+                    }
                     AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(null, HapticEvent.GESTURE_MOVE);
                 }
                 return;
             }
 
             // Horizontal movement
-            int stepsX = dX / sPointerStep;
-            if (stepsX != 0 && !mInVerticalSwipe) {
+            final int stepsX = com.tal.task.TaskTrackpadHelper.resolveHorizontalSteps(
+                    dX, dY, sPointerStep, mInVerticalSwipe, is2dCursorMode);
+            if (stepsX != 0) {
                 if (!mInHorizontalSwipe) {
                     sTimerProxy.cancelKeyTimersOf(this);
                     mInHorizontalSwipe = true;
                 } else if (oneShotSwipe(sv.mSpaceSwipeHorizontal)) return;
                 if (sListener.onHorizontalSpaceSwipe(stepsX)) {
                     mStartX += stepsX * sPointerStep;
+                    if (is2dCursorMode && abs(dY) < com.tal.task.TaskTrackpadHelper.computeVerticalStepThreshold(sPointerStep)) {
+                        // Re-anchor small thumb-arc vertical drift during horizontal scrubbing
+                        mStartY = y;
+                    }
                     AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(null, HapticEvent.GESTURE_MOVE);
                 }
             }

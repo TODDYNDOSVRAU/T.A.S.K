@@ -185,6 +185,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private var suggestedWords = SuggestedWords.emptyInstance
     private var startIndexOfMoreSuggestions = 0
     private var isExternalSuggestionVisible = false // Required to disable the more suggestions if other suggestions are visible
+    private var isDeleteUndoVisible = false
     private val layoutHelper = SuggestionStripLayoutHelper(context, attrs, defStyle, wordViews, dividerViews, debugInfoViews)
     private val moreSuggestionsView = moreSuggestionsContainer.findViewById<MoreSuggestionsView>(R.id.more_suggestions_view).apply {
         val slidingListener = object : SimpleOnGestureListener() {
@@ -259,6 +260,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {
+        if (isDeleteUndoVisible) {
+            // Keep one-tap delete-swipe undo pill visible until the user taps it or resumes typing
+            return
+        }
         clear()
         setRtl(isRtlLanguage)
         suggestedWords = suggestions
@@ -268,6 +273,87 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         applyHigCandidatePillHighlight(suggestions)
         isExternalSuggestionVisible = false
         updateKeys()
+    }
+
+    /**
+     * Shows a crisp inline matte "Desfazer" capsule after a Backspace delete-swipe.
+     * Single tap restores the deleted text and dismisses the pill immediately.
+     */
+    fun showDeleteSwipeUndo(onUndo: () -> Unit) {
+        clear()
+        isDeleteUndoVisible = true
+        isExternalSuggestionVisible = false
+        toolbarContainer.isVisible = false
+        suggestionsStrip.isVisible = true
+        pinnedKeys.isVisible = true
+        toolbarExpandKey.scaleX = 1f * direction
+
+        val density = resources.displayMetrics.density
+        val holder = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        val pillBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 16f * density
+            setColor(0xFF0D6C74.toInt())
+        }
+        val undoButton = TextView(context).apply {
+            text = context.getString(R.string.task_undo_delete_swipe)
+            setTextColor(0xFFF2F2F0.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            gravity = android.view.Gravity.CENTER
+            val hPad = (18f * density).toInt()
+            val vPad = (5f * density).toInt()
+            setPadding(hPad, vPad, hPad, vPad)
+            background = pillBg
+            contentDescription = text
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        // Full strip height acts as a generous 44+ dp touch target around the 32 dp pill
+        holder.setOnClickListener {
+            AudioAndHapticFeedbackManager.getInstance()
+                .performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
+            dismissDeleteSwipeUndo()
+            onUndo()
+        }
+        holder.addView(undoButton)
+        suggestionsStrip.addView(holder)
+
+        if (helium314.keyboard.keyboard.internal.KeyPreviewChoreographer.isImeReduceMotionEnabled(context)) {
+            undoButton.alpha = 1f
+            undoButton.scaleX = 1f
+            undoButton.scaleY = 1f
+        } else {
+            undoButton.alpha = 0f
+            undoButton.scaleX = 0.94f
+            undoButton.scaleY = 0.94f
+            undoButton.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(130L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.85f, 0.2f, 1.0f))
+                .start()
+        }
+        updateKeys()
+    }
+
+    fun dismissDeleteSwipeUndo() {
+        if (!isDeleteUndoVisible) return
+        isDeleteUndoVisible = false
+        clear()
     }
 
     private fun applyHigCandidatePillHighlight(suggestions: SuggestedWords) {
@@ -301,6 +387,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {
+        isDeleteUndoVisible = false
         clear()
         isExternalSuggestionVisible = true
 

@@ -13,7 +13,9 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -236,7 +238,7 @@ public final class EmojiPalettesView extends LinearLayout
 
     private void addTab(LinearLayout host, EmojiCategory.Category category) {
         final ImageView iconView = new ImageView(getContext());
-        mColors.setBackground(iconView, ColorType.STRIP_BACKGROUND);
+        iconView.setBackgroundColor(Color.TRANSPARENT);
         mColors.setColor(iconView, ColorType.EMOJI_CATEGORY);
         iconView.setScaleType(ImageView.ScaleType.CENTER);
         iconView.setImageResource(mEmojiCategory.getCategoryTabIcon(category));
@@ -260,6 +262,7 @@ public final class EmojiPalettesView extends LinearLayout
         if (initialized) return;
         mEmojiCategory.initialize();
         mTabStrip = (LinearLayout) KeyboardSwitcher.getInstance().getEmojiTabStrip();
+        mTabStrip.setBackgroundColor(Color.TRANSPARENT);
         if (Settings.getValues().isSecondaryStripVisible()) {
             for (EmojiCategory.CategoryProperties properties : mEmojiCategory.getShownCategories()) {
                 addTab(mTabStrip, properties.getCategory());
@@ -272,7 +275,7 @@ public final class EmojiPalettesView extends LinearLayout
         mEmojiCategoryPageIndicatorView = findViewById(R.id.emoji_category_page_id_view);
         mEmojiLayoutParams.setCategoryPageIdViewProperties(mEmojiCategoryPageIndicatorView);
         setCurrentCategory(mEmojiCategory.getCurrentCategory(), true);
-        mEmojiCategoryPageIndicatorView.setColors(mColors.get(ColorType.EMOJI_CATEGORY_SELECTED), mColors.get(ColorType.STRIP_BACKGROUND));
+        mEmojiCategoryPageIndicatorView.setColors(mColors.get(ColorType.EMOJI_CATEGORY_SELECTED), Color.TRANSPARENT);
         initialized = true;
     }
 
@@ -451,24 +454,31 @@ public final class EmojiPalettesView extends LinearLayout
                                 mEmojiCategory.getCurrentCategory()), ! initial && ! isAnimationsDisabled());
             }
 
+            if (!initial && mPager.getScrollState() != ViewPager2.SCROLL_STATE_IDLE) {
+                AudioAndHapticFeedbackManager.getInstance()
+                        .performHapticFeedback(this, HapticEvent.GESTURE_MOVE);
+            }
+
             if (Settings.getValues().isSecondaryStripVisible()) {
                 View old = mTabStrip.findViewWithTag(oldCategory);
                 View current = mTabStrip.findViewWithTag(category);
-                final int stripBg = mColors.get(ColorType.STRIP_BACKGROUND);
-                final boolean isDarkStrip = ColorUtils.calculateLuminance(stripBg) < 0.5;
+                final int deckBg = mColors.get(ColorType.MAIN_BACKGROUND);
+                final boolean isDarkStrip = ColorUtils.calculateLuminance(deckBg) < 0.5;
                 final float density = getResources().getDisplayMetrics().density;
 
                 if (old instanceof ImageView oldImg) {
                     Settings.getValues().mColors.setColor(oldImg, ColorType.EMOJI_CATEGORY);
-                    mColors.setBackground(oldImg, ColorType.STRIP_BACKGROUND);
+                    oldImg.setBackgroundColor(Color.TRANSPARENT);
                 }
                 if (current instanceof ImageView curImg) {
                     Settings.getValues().mColors.setColor(curImg, ColorType.EMOJI_CATEGORY_SELECTED);
                     final GradientDrawable pill = new GradientDrawable();
                     pill.setShape(GradientDrawable.RECTANGLE);
-                    pill.setCornerRadius(8f * density);
-                    pill.setColor(isDarkStrip ? 0x22F2F2F0 : 0x16080808);
-                    curImg.setBackground(pill);
+                    pill.setCornerRadius(10f * density);
+                    pill.setColor(isDarkStrip ? 0x20FFFFFF : 0x14000000);
+                    final int insetH = Math.round(3f * density);
+                    final int insetV = Math.round(4f * density);
+                    curImg.setBackground(new InsetDrawable(pill, insetH, insetV, insetH, insetV));
                 }
             }
         }

@@ -1324,5 +1324,7 @@ New dictionary:
      string will probably be removed once data gathering is finished (end of 2026 latest) -->
     <string name="gesture_data_swipe_o_scope">Tool for visualizing gesture data: &lt;a href=%s&gt;Swipe-O-Scope&lt;/a&gt;</string>
 
+    <!-- Inline one-tap undo action shown in the suggestion strip right after a Backspace delete-swipe -->
+    <string name="task_undo_delete_swipe">Undo</string>
     <!-- new strings should go above the section for gesture data gathering -->
 </resources>
