@@ -3,6 +3,7 @@ package helium314.keyboard.settings
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -122,7 +123,7 @@ object HigTokens {
     val IconSize = 18.dp
     val Hairline = 0.5.dp
     val FloatingBarHeight = 60.dp
-    val FloatingBarClearance = 104.dp
+    val FloatingBarClearance = 116.dp
 
     val GroupShape = RoundedCornerShape(GroupRadius)
     val InnerShape = RoundedCornerShape(InnerRadius)
@@ -495,12 +496,12 @@ fun HigNavigationScaffold(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            val pinnedTopBar = onClickBack != null || headerExtra != null
             Column(modifier = Modifier.fillMaxSize()) {
-                val showTopChrome = onClickBack != null || collapseProgress > 0.04f || headerExtra != null
-                if (showTopChrome) {
+                if (pinnedTopBar) {
                     Surface(
                         color = if (collapseProgress > 0.05f) {
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                         } else {
                             MaterialTheme.colorScheme.background
                         },
@@ -515,7 +516,7 @@ fun HigNavigationScaffold(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
-                                    .padding(horizontal = 10.dp)
+                                    .padding(horizontal = 12.dp)
                             ) {
                                 if (onClickBack != null) {
                                     HigBackButton(
@@ -536,14 +537,14 @@ fun HigNavigationScaffold(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .align(Alignment.Center)
-                                        .padding(horizontal = 72.dp)
+                                        .padding(horizontal = 76.dp)
                                         .graphicsLayer { alpha = collapseProgress }
                                 )
 
                                 Row(
                                     modifier = Modifier.align(Alignment.CenterEnd),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     content = trailingActions
                                 )
                             }
@@ -554,7 +555,7 @@ fun HigNavigationScaffold(
 
                             HorizontalDivider(
                                 thickness = HigTokens.Hairline,
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f * collapseProgress)
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f * collapseProgress)
                             )
                         }
                     }
@@ -568,6 +569,46 @@ fun HigNavigationScaffold(
                         .fillMaxWidth(),
                     content = content
                 )
+            }
+
+            // Smooth overlay inline title bar on root tabs (zero 48 dp layout jump on scroll)
+            if (!pinnedTopBar && collapseProgress > 0.02f) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f * collapseProgress),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = collapseProgress }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = inlineTitle,
+                                fontFamily = TalSpaceGrotesk,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                lineHeight = 22.sp,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        HorizontalDivider(
+                            thickness = HigTokens.Hairline,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f * collapseProgress)
+                        )
+                    }
+                }
             }
 
             if (floatingBottomOverlay != null) {
@@ -625,6 +666,44 @@ fun HigBackButton(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+/**
+ * Matching 38 dp circular top-bar action button balanced symmetrically with HigBackButton.
+ */
+@Composable
+fun HigTopBarIconButton(
+    @DrawableRes iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        shape = CircleShape,
+        modifier = modifier
+            .size(38.dp)
+            .higPressFeedback(interactionSource, pressedScale = 0.92f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
@@ -882,8 +961,15 @@ fun HigToggle(
         label = "higToggleSlide"
     )
 
-    val trackColor = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
-    val thumbColor = if (checked) MaterialTheme.colorScheme.onPrimary else Color.White
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // Consistent crisp white thumb in both ON/OFF states with animated Deep Teal track (5.5:1 AA contrast)
+    val onTrackColor = if (isDark) Color(0xFF0D6C74) else MaterialTheme.colorScheme.primary
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) onTrackColor else MaterialTheme.colorScheme.surfaceContainerHighest,
+        animationSpec = tween(180, easing = HigTokens.DecelEase),
+        label = "higToggleTrackColor"
+    )
+    val thumbColor = Color(0xFFF2F2F0)
 
     val density = LocalDensity.current
     Box(
@@ -1013,11 +1099,12 @@ fun HigSegmentedControl(
         ) {
             val segmentWidthPx = constraints.maxWidth.toFloat() / count
             val segmentWidthDp = maxWidth / count
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                color = if (isDark) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surface,
                 shape = CircleShape,
-                shadowElevation = 2.dp,
+                shadowElevation = if (isDark) 2.dp else 3.dp,
                 modifier = Modifier
                     .offset { IntOffset((animatedIndex * segmentWidthPx).roundToInt(), 0) }
                     .width(segmentWidthDp)
@@ -1028,6 +1115,11 @@ fun HigSegmentedControl(
                 labels.forEachIndexed { idx, label ->
                     val selected = idx == clampedIndex
                     val interactionSource = remember { MutableInteractionSource() }
+                    val labelColor by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(160, easing = HigTokens.DecelEase),
+                        label = "higSegmentLabel"
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -1048,7 +1140,7 @@ fun HigSegmentedControl(
                             fontFamily = TalInter,
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = labelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 6.dp)

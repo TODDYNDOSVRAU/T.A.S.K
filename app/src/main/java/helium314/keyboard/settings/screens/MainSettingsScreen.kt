@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.screens
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -10,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -298,8 +298,9 @@ fun MainSettingsScreen(
             AnimatedContent(
                 targetState = activeTab,
                 transitionSpec = {
-                    fadeIn(tween(220, easing = HigTokens.DecelEase)) togetherWith
-                        fadeOut(tween(120, easing = HigTokens.DecelEase))
+                    (fadeIn(tween(200, easing = HigTokens.DecelEase)) +
+                        scaleIn(initialScale = 0.985f, animationSpec = HigTokens.QuickSpring)) togetherWith
+                        fadeOut(tween(110, easing = HigTokens.DecelEase))
                 },
                 modifier = Modifier.weight(1f),
                 label = "higTabCrossfade"
@@ -895,13 +896,16 @@ fun MainSettingsScreen(
                                 }
                             }
 
-                            // 4. Privacy & Offline GitHub Releases
-                            HigInsetGroupedSection(header = "Privacidade e atualizações") {
-                                HigMetricRow("Permissão INTERNET", "AUSENTE (0)")
+                            // 4. Privacy & Direct 1-Tap Offline-Safe Updates
+                            HigInsetGroupedSection(
+                                header = "Privacidade e atualizações",
+                                footer = "Sem permissão de internet no app. O download ocorre direto pelo navegador e mantém o teclado 100% offline."
+                            ) {
+                                HigMetricRow("Permissão INTERNET", "Ausente (0)")
                                 HigInsetDivider()
-                                HigMetricRow("RAM Trie (Flat-Int)", "${telemetry.estimatedTrieRamKb} KB")
+                                HigMetricRow("RAM Trie", "${telemetry.estimatedTrieRamKb} KB")
                                 HigInsetDivider()
-                                HigMetricRow("Versão", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                                HigMetricRow("Versão instalada", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                                 HigInsetDivider()
                                 HigMetricRow("Assinatura", "c8ccda66…1e0b5")
                                 HigInsetDivider()
@@ -912,10 +916,10 @@ fun MainSettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     HigPrimaryButton(
-                                        text = "Ver releases",
+                                        text = "Baixar atualização",
                                         modifier = Modifier.weight(1f),
                                         onClick = {
-                                            val intent = Intent(Intent.ACTION_VIEW, Links.GITHUB_RELEASES.toUri())
+                                            val intent = Intent(Intent.ACTION_VIEW, Links.GITHUB_LATEST_APK.toUri())
                                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                             runCatching { context.startActivity(intent) }.onFailure {
                                                 scope.launch {
@@ -928,24 +932,15 @@ fun MainSettingsScreen(
                                         }
                                     )
                                     HigSecondaryButton(
-                                        text = "Auto-update",
+                                        text = "Ver novidades",
                                         modifier = Modifier.weight(1f),
                                         onClick = {
-                                            try {
-                                                val obtainiumIntent = Intent(
-                                                    Intent.ACTION_VIEW,
-                                                    Links.OBTAINIUM_ADD_URL.toUri()
-                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                context.startActivity(obtainiumIntent)
-                                            } catch (_: ActivityNotFoundException) {
-                                                val cfgIntent = Intent(
-                                                    Intent.ACTION_VIEW,
-                                                    Links.GITHUB_OBTAINIUM_CONFIG.toUri()
-                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                runCatching { context.startActivity(cfgIntent) }
+                                            val intent = Intent(Intent.ACTION_VIEW, Links.GITHUB_RELEASES.toUri())
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            runCatching { context.startActivity(intent) }.onFailure {
                                                 scope.launch {
                                                     snackbarHostState.showSnackbar(
-                                                        message = "Obtainium não encontrado; abrindo obtainium.json.",
+                                                        message = "Não foi possível abrir o navegador.",
                                                         duration = SnackbarDuration.Short
                                                     )
                                                 }
@@ -1084,7 +1079,7 @@ private fun MiniKeyboardThemeCard(
                                 .background(spec.funcCap)
                         )
                     }
-                    // Row 4: ?123 + Spacebar + Capsule Enter Action
+                    // Row 4: ?123 + Spacebar + Uniform Rounded Rectangular Enter
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -1093,21 +1088,21 @@ private fun MiniKeyboardThemeCard(
                             modifier = Modifier
                                 .weight(1.6f)
                                 .height(11.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(3.dp))
                                 .background(spec.funcCap)
                         )
                         Box(
                             modifier = Modifier
                                 .weight(4.6f)
                                 .height(11.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(3.dp))
                                 .background(spec.keyCap)
                         )
                         Box(
                             modifier = Modifier
                                 .weight(1.8f)
                                 .height(11.dp)
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(3.dp))
                                 .background(spec.actionCap)
                         )
                     }

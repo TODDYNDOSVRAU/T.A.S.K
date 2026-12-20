@@ -112,9 +112,11 @@ fun SearchSettingsScreen(
         },
         backLabel = "Voltar",
         trailingActions = {
-            IconButton(onClick = { setShowSearch(!showSearch) }) {
-                SearchIcon()
-            }
+            HigTopBarIconButton(
+                iconRes = R.drawable.sym_keyboard_search_rounded,
+                contentDescription = "Buscar",
+                onClick = { setShowSearch(!showSearch) }
+            )
         },
         headerExtra = {
             AnimatedVisibility(visible = showSearch) {

@@ -89,7 +89,7 @@ fun Preference(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
-            .padding(vertical = 10.dp, horizontal = 12.dp),
+            .padding(vertical = HigTokens.RowPadV, horizontal = HigTokens.RowPadH),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

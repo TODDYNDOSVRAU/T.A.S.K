@@ -139,9 +139,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         // expand key
         // weird way of setting size (default is config_suggestions_strip_edge_key_width)
         // but better not change it or people will complain
-        val toolbarHeight = min(toolbarExpandKey.layoutParams.height, resources.getDimension(R.dimen.config_suggestions_strip_height).toInt())
-        toolbarExpandKey.layoutParams.height = toolbarHeight
-        toolbarExpandKey.layoutParams.width = toolbarHeight // we want it square
+        val edgeKeyWidth = resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_edge_key_width)
+        toolbarExpandKey.layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
+        toolbarExpandKey.layoutParams.width = edgeKeyWidth
         toolbarExpandKey.setBackgroundColor(Color.TRANSPARENT)
         toolbarExpandKey.setColorFilter(ColorUtils.setAlphaComponent(colors.get(ColorType.KEY_TEXT), 205))
 
@@ -275,8 +275,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val deckBg = colors.get(ColorType.MAIN_BACKGROUND)
         val isDarkStrip = ColorUtils.calculateLuminance(deckBg) < 0.5
         val density = resources.displayMetrics.density
-        val padV = (5f * density).toInt()
+        val padV = (3f * density).toInt()
         val padH = (6f * density).toInt()
+        val opticalBottom = (2f * density).toInt()
         val highlightIndex = if (suggestions.willAutoCorrect) SuggestedWords.INDEX_OF_AUTO_CORRECTION else -1
         for (i in wordViews.indices) {
             val tv = wordViews[i]
@@ -291,8 +292,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                     setColor(if (isDarkStrip) 0x1AFFFFFF else 0x12000000)
                 }
                 tv.background = android.graphics.drawable.InsetDrawable(highlight, padH, padV, padH, padV)
+                tv.setPadding(tv.paddingLeft, 0, tv.paddingRight, opticalBottom)
             } else {
                 tv.setBackgroundColor(Color.TRANSPARENT)
+                tv.setPadding(tv.paddingLeft, 0, tv.paddingRight, 0)
             }
         }
     }

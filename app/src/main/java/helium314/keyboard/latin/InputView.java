@@ -116,15 +116,24 @@ public final class InputView extends FrameLayout {
             final float topR = 22f * density;
             final int baseBg = colors.get(ColorType.MAIN_BACKGROUND);
             final boolean isDark = androidx.core.graphics.ColorUtils.calculateLuminance(baseBg) < 0.5;
-            final android.graphics.drawable.GradientDrawable deck =
+            final float[] topRadii = new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f};
+            // Top-ONLY 1 px specular arch highlight (zero vertical stroke along left/right screen edges)
+            final android.graphics.drawable.GradientDrawable archHighlight =
                     new android.graphics.drawable.GradientDrawable();
-            deck.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-            deck.setColor(baseBg);
-            deck.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
-            deck.setStroke(
-                    Math.max(1, Math.round(0.75f * density)),
-                    isDark ? 0x24FFFFFF : 0xD8FFFFFF
-            );
+            archHighlight.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            archHighlight.setColor(isDark ? 0x26FFFFFF : 0xD0FFFFFF);
+            archHighlight.setCornerRadii(topRadii);
+
+            final android.graphics.drawable.GradientDrawable deckFill =
+                    new android.graphics.drawable.GradientDrawable();
+            deckFill.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            deckFill.setColor(baseBg);
+            deckFill.setCornerRadii(topRadii);
+
+            final android.graphics.drawable.LayerDrawable deck =
+                    new android.graphics.drawable.LayerDrawable(
+                            new android.graphics.drawable.Drawable[]{archHighlight, deckFill});
+            deck.setLayerInset(1, 0, Math.max(1, Math.round(0.75f * density)), 0, 0);
             frame.setBackground(deck);
             frame.setElevation(14f * density);
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {

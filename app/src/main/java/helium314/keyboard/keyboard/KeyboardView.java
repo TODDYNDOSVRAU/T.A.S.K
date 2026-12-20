@@ -518,7 +518,7 @@ public class KeyboardView extends View {
 
             if (!key.isPressed()) {
                 // 1. Crisp 1 dp physical drop-lip shadow only along the bottom edge
-                mKeyCapPaint.setColor(mIsDarkBackground ? 0x88000000 : 0x3A000000);
+                mKeyCapPaint.setColor(mIsDarkBackground ? 0x78000000 : 0x30000000);
                 mKeyCapRect.set(left, top + lip, right, bottom);
                 canvas.drawRoundRect(mKeyCapRect, radius, radius, mKeyCapPaint);
 
@@ -600,8 +600,12 @@ public class KeyboardView extends View {
                     : TypefaceUtils.getReferenceCharHeight(paint);
             final float labelCharWidth = TypefaceUtils.getReferenceCharWidth(paint);
 
-            // Vertical label text alignment.
-            labelBaseline = centerY + labelCharHeight / 2.0f;
+            // Vertical label text alignment (gentle downward optical bias when top-right hint is visible)
+            final boolean hasTopCornerHint = taskCap && mShowsHints
+                    && key.getHintLabel() != null && !key.hasHintLabel()
+                    && label.length() == 1;
+            final float hintBiasY = hasTopCornerHint ? 1.4f * mDensity : 0f;
+            labelBaseline = centerY + labelCharHeight / 2.0f + hintBiasY;
 
             // Horizontal label text alignment
             if (key.isAlignLabelOffCenter() && mShowsHints) {
@@ -703,10 +707,10 @@ public class KeyboardView extends View {
                 hintBaseline = -mFontMetrics.top;
                 paint.setTextAlign(Align.CENTER);
             } else if (taskCap && !isFunctionalKeyAndRoundedStyle) {
-                final float targetHintPx = 9.5f * mDensity;
+                final float targetHintPx = 9.0f * mDensity;
                 paint.setTextSize(Math.min(paint.getTextSize(), targetHintPx));
-                hintX = keyWidth - 6f * mDensity;
-                hintBaseline = 4.5f * mDensity - paint.ascent();
+                hintX = keyWidth - 5.5f * mDensity;
+                hintBaseline = 3.5f * mDensity - paint.ascent();
                 paint.setTextAlign(Align.RIGHT);
             } else { // key.hasHintLetter()
                 // The hint letter is placed at top-right corner of the key. Used mainly on phone.
