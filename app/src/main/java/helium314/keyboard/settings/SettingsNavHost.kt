@@ -22,8 +22,11 @@ import helium314.keyboard.settings.screens.AppearanceScreen
 import helium314.keyboard.settings.screens.ColorsScreen
 import helium314.keyboard.settings.screens.DebugScreen
 import helium314.keyboard.settings.screens.DictionaryScreen
+import helium314.keyboard.settings.screens.DynamicTapScreen
 import helium314.keyboard.settings.screens.GestureTypingScreen
+import helium314.keyboard.settings.screens.KeysAndLayoutScreen
 import helium314.keyboard.settings.screens.LanguageScreen
+import helium314.keyboard.settings.screens.LanguagesAndDictsScreen
 import helium314.keyboard.settings.screens.MainSettingsScreen
 import helium314.keyboard.settings.screens.PersonalDictionariesScreen
 import helium314.keyboard.settings.screens.PersonalDictionaryScreen
@@ -31,7 +34,10 @@ import helium314.keyboard.settings.screens.PreferencesScreen
 import helium314.keyboard.settings.screens.SecondaryLayoutScreen
 import helium314.keyboard.settings.screens.SubtypeScreen
 import helium314.keyboard.settings.screens.TextCorrectionScreen
+import helium314.keyboard.settings.screens.ThemeAndStyleScreen
 import helium314.keyboard.settings.screens.ToolbarScreen
+import helium314.keyboard.settings.screens.TypingAndCorrectionScreen
+import helium314.keyboard.settings.screens.UpdatesAndAboutScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -65,17 +71,52 @@ fun SettingsNavHost(
     ) {
         composable(SettingsDestination.Settings) {
             MainSettingsScreen(
-                onClickAbout = { navController.navigate(SettingsDestination.About) },
-                onClickTextCorrection = { navController.navigate(SettingsDestination.TextCorrection) },
-                onClickPreferences = { navController.navigate(SettingsDestination.Preferences) },
-                onClickToolbar = { navController.navigate(SettingsDestination.Toolbar) },
-                onClickGestureTyping = { navController.navigate(SettingsDestination.GestureTyping) },
+                onClickThemeAndStyle = { navController.navigate(SettingsDestination.ThemeAndStyle) },
+                onClickKeysAndLayout = { navController.navigate(SettingsDestination.KeysAndLayout) },
+                onClickLanguagesAndDicts = { navController.navigate(SettingsDestination.LanguagesAndDicts) },
+                onClickTypingAndCorrection = { navController.navigate(SettingsDestination.TypingAndCorrection) },
+                onClickDynamicTap = { navController.navigate(SettingsDestination.DynamicTap) },
                 onClickAdvanced = { navController.navigate(SettingsDestination.Advanced) },
-                onClickAppearance = { navController.navigate(SettingsDestination.Appearance) },
-                onClickLanguage = { navController.navigate(SettingsDestination.Languages) },
-                onClickLayouts = { navController.navigate(SettingsDestination.Layouts) },
-                onClickDictionaries = { navController.navigate(SettingsDestination.Dictionaries) },
+                onClickUpdatesAndAbout = { navController.navigate(SettingsDestination.UpdatesAndAbout) },
                 onClickBack = ::goBack,
+            )
+        }
+        composable(SettingsDestination.ThemeAndStyle) {
+            ThemeAndStyleScreen(
+                onClickBack = ::goBack,
+                onClickMoreAppearance = { navController.navigate(SettingsDestination.Appearance) }
+            )
+        }
+        composable(SettingsDestination.KeysAndLayout) {
+            KeysAndLayoutScreen(
+                onClickBack = ::goBack,
+                onClickToolbar = { navController.navigate(SettingsDestination.Toolbar) },
+                onClickLayouts = { navController.navigate(SettingsDestination.Layouts) },
+                onClickMorePreferences = { navController.navigate(SettingsDestination.Preferences) }
+            )
+        }
+        composable(SettingsDestination.LanguagesAndDicts) {
+            LanguagesAndDictsScreen(
+                onClickBack = ::goBack,
+                onClickLanguages = { navController.navigate(SettingsDestination.Languages) },
+                onClickDictionaries = { navController.navigate(SettingsDestination.Dictionaries) },
+                onClickPersonalDict = { navController.navigate(SettingsDestination.PersonalDictionaries) }
+            )
+        }
+        composable(SettingsDestination.TypingAndCorrection) {
+            TypingAndCorrectionScreen(
+                onClickBack = ::goBack,
+                onClickGestureTyping = { navController.navigate(SettingsDestination.GestureTyping) },
+                onClickMoreCorrection = { navController.navigate(SettingsDestination.TextCorrection) }
+            )
+        }
+        composable(SettingsDestination.DynamicTap) {
+            DynamicTapScreen(onClickBack = ::goBack)
+        }
+        composable(SettingsDestination.UpdatesAndAbout) {
+            UpdatesAndAboutScreen(
+                onClickBack = ::goBack,
+                onClickProjectAbout = { navController.navigate(SettingsDestination.About) }
             )
         }
         composable(SettingsDestination.About) {
@@ -137,6 +178,12 @@ fun SettingsNavHost(
 
 object SettingsDestination {
     const val Settings = "settings"
+    const val ThemeAndStyle = "theme_and_style"
+    const val KeysAndLayout = "keys_and_layout"
+    const val LanguagesAndDicts = "languages_and_dicts"
+    const val TypingAndCorrection = "typing_and_correction"
+    const val DynamicTap = "dynamic_tap"
+    const val UpdatesAndAbout = "updates_and_about"
     const val About = "about"
     const val TextCorrection = "text_correction"
     const val Preferences = "preferences"

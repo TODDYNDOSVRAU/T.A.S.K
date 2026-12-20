@@ -13,8 +13,8 @@ android {
         applicationId = "com.tal.task"
         minSdk = 26
         targetSdk = 35
-        versionCode = 440
-        versionName = "4.4.0"
+        versionCode = 450
+        versionName = "4.5.0"
         ndk {
             abiFilters.clear()
             abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a"))
