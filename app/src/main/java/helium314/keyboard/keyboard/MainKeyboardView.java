@@ -753,8 +753,8 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         if (!secondaryLocalesToUse.isEmpty()) {
             StringBuilder sb = new StringBuilder(subtype.getMiddleDisplayName());
             final Locale displayLocale = ConfigurationCompatKt.locale(getResources().getConfiguration());
-            for (Locale locale : secondaryLocales) {
-                sb.append(" - ");
+            for (Locale locale : secondaryLocalesToUse) {
+                sb.append(" · ");
                 sb.append(locale.getDisplayLanguage(displayLocale));
             }
             final String full = sb.toString();
@@ -763,8 +763,8 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
             }
             sb.setLength(0);
             sb.append(subtype.getLocale().getLanguage().toUpperCase(displayLocale));
-            for (Locale locale : secondaryLocales) {
-                sb.append(" - ");
+            for (Locale locale : secondaryLocalesToUse) {
+                sb.append(" · ");
                 sb.append(locale.getLanguage().toUpperCase(displayLocale));
             }
             final String middle = sb.toString();

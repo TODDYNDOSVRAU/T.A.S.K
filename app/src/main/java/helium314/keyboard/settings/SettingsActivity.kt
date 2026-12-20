@@ -125,18 +125,19 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                         if (crashReports.isNotEmpty()) {
                             val ctx = LocalContext.current
                             ConfirmationDialog(
-                                cancelButtonText = "ignore",
+                                title = { Text(stringResource(R.string.crash_report_title)) },
+                                cancelButtonText = stringResource(R.string.crash_report_ignore),
                                 onDismissRequest = { crashReportFiles.value = emptyList() },
-                                neutralButtonText = "delete",
+                                neutralButtonText = stringResource(R.string.crash_report_delete),
                                 onNeutral = { crashReports.forEach { it.delete() }; crashReportFiles.value = emptyList() },
-                                confirmButtonText = "get",
+                                confirmButtonText = stringResource(R.string.crash_report_export),
                                 onConfirmed = {
                                     val intent = IntentUtils.getResolvableTypeIntent(ctx, "application/zip")
                                         .setAction(Intent.ACTION_CREATE_DOCUMENT)
-                                        .putExtra(Intent.EXTRA_TITLE, "crash_reports.zip")
+                                        .putExtra(Intent.EXTRA_TITLE, "task_crash_reports.zip")
                                     crashFilePicker.launch(intent)
                                 },
-                                content = { Text("Crash report files found") },
+                                content = { Text(stringResource(R.string.crash_report_message)) },
                             )
                         }
                     }

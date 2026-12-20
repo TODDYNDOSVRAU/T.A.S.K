@@ -2,6 +2,14 @@
 package helium314.keyboard.settings.screens
 
 import android.content.Intent
+import android.content.SharedPreferences
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,10 +43,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -77,6 +88,7 @@ import helium314.keyboard.settings.HigToggleRow
 import helium314.keyboard.settings.HigTokens
 import helium314.keyboard.settings.higPressFeedback
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.abs
 
 internal data class MiniThemeSpec(
@@ -89,6 +101,20 @@ internal data class MiniThemeSpec(
     val actionCap: Color
 )
 
+private val PtBrLocale = Locale("pt", "BR")
+
+internal val KEYBOARD_HEIGHT_VALUES = listOf(0.96f, 1.06f, 1.12f, 1.18f)
+internal val KEYBOARD_HEIGHT_LABELS = listOf("Compacto", "Padrão", "Alto", "Extra")
+
+internal fun heightScaleDisplayName(scale: Float): String {
+    val idx = KEYBOARD_HEIGHT_VALUES.indices.minByOrNull { abs(KEYBOARD_HEIGHT_VALUES[it] - scale) } ?: 1
+    return if (abs(KEYBOARD_HEIGHT_VALUES[idx] - scale) <= 0.025f) {
+        KEYBOARD_HEIGHT_LABELS[idx]
+    } else {
+        "${"%.2f".format(PtBrLocale, scale)}x"
+    }
+}
+
 internal fun themeDisplayName(themeKey: String): String = when (themeKey) {
     KeyboardTheme.THEME_TAL_DARK -> "Escuro"
     KeyboardTheme.THEME_TAL_LIGHT -> "Claro"
@@ -97,9 +123,22 @@ internal fun themeDisplayName(themeKey: String): String = when (themeKey) {
     else -> "Personalizado"
 }
 
+internal fun resolveActiveThemeSummary(prefs: SharedPreferences): String {
+    val dayNight = prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT)
+    val dayKey = prefs.getString(Settings.PREF_THEME_COLORS, Defaults.PREF_THEME_COLORS)
+        ?: Defaults.PREF_THEME_COLORS
+    val nightKey = prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT)
+        ?: Defaults.PREF_THEME_COLORS_NIGHT
+    return when {
+        dayKey == KeyboardTheme.THEME_DYNAMIC && nightKey == KeyboardTheme.THEME_DYNAMIC -> "Sistema"
+        dayNight && dayKey != nightKey -> "Automático"
+        else -> themeDisplayName(nightKey)
+    }
+}
+
 /**
  * Folder 1: Aparência e tema
- * Essential visual controls up front + "Mais opções de aparência" progressive disclosure.
+ * Essential visual theme cards & day/night mode + "Mais opções de aparência" progressive disclosure.
  */
 @Composable
 fun ThemeAndStyleScreen(
@@ -112,14 +151,17 @@ fun ThemeAndStyleScreen(
     val scrollState = rememberScrollState()
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    var activeThemePref by remember(refreshTick) {
+    var dayThemePref by remember(refreshTick) {
+        mutableStateOf(
+            prefs.getString(Settings.PREF_THEME_COLORS, Defaults.PREF_THEME_COLORS)
+                ?: Defaults.PREF_THEME_COLORS
+        )
+    }
+    var nightThemePref by remember(refreshTick) {
         mutableStateOf(
             prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT)
                 ?: Defaults.PREF_THEME_COLORS_NIGHT
         )
-    }
-    var keyboardHeightScale by remember(refreshTick) {
-        mutableStateOf(Settings.readHeightScale(prefs, false, false))
     }
     var dayNightPref by remember(refreshTick) {
         mutableStateOf(prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT))
@@ -166,6 +208,16 @@ fun ThemeAndStyleScreen(
         )
     }
 
+    val selectedCardKey = remember(dayThemePref, nightThemePref, dayNightPref) {
+        when {
+            dayThemePref == KeyboardTheme.THEME_DYNAMIC && nightThemePref == KeyboardTheme.THEME_DYNAMIC ->
+                KeyboardTheme.THEME_DYNAMIC
+            dayNightPref && dayThemePref != nightThemePref ->
+                KeyboardTheme.THEME_DYNAMIC
+            else -> nightThemePref
+        }
+    }
+
     HigNavigationScaffold(
         inlineTitle = "Aparência e tema",
         scrollState = scrollState,
@@ -191,7 +243,8 @@ fun ThemeAndStyleScreen(
                     text = "Tema do teclado",
                     fontFamily = TalInter,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp)
                 )
@@ -202,17 +255,24 @@ fun ThemeAndStyleScreen(
                     ) {
                         for (idx in rowStart..(rowStart + 1)) {
                             val spec = themes[idx]
-                            val selected = activeThemePref == spec.key
+                            val selected = selectedCardKey == spec.key
                             MiniKeyboardThemeCard(
                                 spec = spec,
                                 selected = selected,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    activeThemePref = spec.key
+                                    val isSystemCard = spec.key == KeyboardTheme.THEME_DYNAMIC
                                     prefs.edit {
-                                        putString(Settings.PREF_THEME_COLORS, spec.key)
-                                        putString(Settings.PREF_THEME_COLORS_NIGHT, spec.key)
+                                        if (isSystemCard) {
+                                            putBoolean(Settings.PREF_THEME_DAY_NIGHT, true)
+                                            putString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_TAL_LIGHT)
+                                            putString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.THEME_TAL_DARK)
+                                        } else {
+                                            putBoolean(Settings.PREF_THEME_DAY_NIGHT, false)
+                                            putString(Settings.PREF_THEME_COLORS, spec.key)
+                                            putString(Settings.PREF_THEME_COLORS_NIGHT, spec.key)
+                                        }
                                     }
                                     KeyboardSwitcher.getInstance().setThemeNeedsReload()
                                     refreshTick++
@@ -223,51 +283,22 @@ fun ThemeAndStyleScreen(
                 }
             }
 
-            HigInsetGroupedSection(header = "Tamanho e modo") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Altura do teclado",
-                        fontFamily = TalInter,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    val heightValues = remember { listOf(0.94f, 1.00f, 1.06f, 1.12f) }
-                    val heightLabels = remember { listOf("Compacto", "Padrão", "Alto", "Extra") }
-                    val selectedHeightIdx = remember(keyboardHeightScale) {
-                        heightValues.indices.minByOrNull { abs(heightValues[it] - keyboardHeightScale) } ?: 2
-                    }
-                    HigSegmentedControl(
-                        labels = heightLabels,
-                        selectedIndex = selectedHeightIdx,
-                        onSelect = { idx ->
-                            val target = heightValues[idx]
-                            keyboardHeightScale = target
-                            prefs.edit {
-                                for (i in 0 until 4) {
-                                    putFloat(
-                                        createPrefKeyForBooleanSettings(Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX, i, 2),
-                                        target
-                                    )
-                                }
-                            }
-                            KeyboardSwitcher.getInstance().setThemeNeedsReload()
-                            refreshTick++
-                        }
-                    )
-                }
-                HigInsetDivider(hasLeadingIcon = false)
+            HigInsetGroupedSection(
+                header = "Modo de cores",
+                footer = "Alterna entre Claro e Escuro conforme o tema do sistema."
+            ) {
                 HigToggleRow(
                     title = "Seguir claro e escuro do aparelho",
                     checked = dayNightPref,
                     onCheckedChange = { enabled ->
                         dayNightPref = enabled
-                        prefs.edit { putBoolean(Settings.PREF_THEME_DAY_NIGHT, enabled) }
+                        prefs.edit {
+                            putBoolean(Settings.PREF_THEME_DAY_NIGHT, enabled)
+                            if (enabled && dayThemePref == nightThemePref && dayThemePref != KeyboardTheme.THEME_DYNAMIC) {
+                                putString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_TAL_LIGHT)
+                                putString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.THEME_TAL_DARK)
+                            }
+                        }
                         KeyboardSwitcher.getInstance().setThemeNeedsReload()
                         refreshTick++
                     }
@@ -288,7 +319,7 @@ fun ThemeAndStyleScreen(
 
 /**
  * Folder 2: Teclas e layout
- * Essential key ergonomics, haptic/sound, toolbar, clipboard + "Mais preferências" progressive disclosure.
+ * Keyboard height, key ergonomics, haptic/sound, toolbar, clipboard + "Mais preferências" progressive disclosure.
  */
 @Composable
 fun KeysAndLayoutScreen(
@@ -302,6 +333,9 @@ fun KeysAndLayoutScreen(
     val scrollState = rememberScrollState()
     var refreshTick by remember { mutableIntStateOf(0) }
 
+    var keyboardHeightScale by remember(refreshTick) {
+        mutableStateOf(Settings.readHeightScale(prefs, false, false))
+    }
     var showHintsPref by remember(refreshTick) {
         mutableStateOf(prefs.getBoolean(Settings.PREF_SHOW_HINTS, Defaults.PREF_SHOW_HINTS))
     }
@@ -344,6 +378,45 @@ fun KeysAndLayoutScreen(
                 modifier = Modifier.padding(top = 6.dp)
             )
 
+            HigInsetGroupedSection(header = "Tamanho") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Altura do teclado",
+                        fontFamily = TalInter,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val selectedHeightIdx = remember(keyboardHeightScale) {
+                        KEYBOARD_HEIGHT_VALUES.indices.minByOrNull { abs(KEYBOARD_HEIGHT_VALUES[it] - keyboardHeightScale) } ?: 1
+                    }
+                    HigSegmentedControl(
+                        labels = KEYBOARD_HEIGHT_LABELS,
+                        selectedIndex = selectedHeightIdx,
+                        onSelect = { idx ->
+                            val target = KEYBOARD_HEIGHT_VALUES[idx]
+                            keyboardHeightScale = target
+                            prefs.edit {
+                                for (i in 0 until 4) {
+                                    putFloat(
+                                        createPrefKeyForBooleanSettings(Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX, i, 2),
+                                        target
+                                    )
+                                }
+                            }
+                            KeyboardSwitcher.getInstance().setThemeNeedsReload()
+                            refreshTick++
+                        }
+                    )
+                }
+            }
+
             HigInsetGroupedSection(header = "Teclas") {
                 HigToggleRow(
                     title = "Dicas de números e símbolos",
@@ -382,7 +455,7 @@ fun KeysAndLayoutScreen(
                 HigInsetDivider(hasLeadingIcon = false)
                 HigToggleRow(
                     title = "Balão ao tocar",
-                    subtitle = "Amplia a letra ao pressionar",
+                    subtitle = "Amplia a letra sob o dedo",
                     checked = popupOnPref,
                     onCheckedChange = { enabled ->
                         popupOnPref = enabled
@@ -467,6 +540,9 @@ fun LanguagesAndDictsScreen(
     var bilingualPref by remember(refreshTick) {
         mutableStateOf(prefs.getBoolean(Settings.PREF_MULTILINGUAL_PT_EN, Defaults.PREF_MULTILINGUAL_PT_EN))
     }
+    val dictSummary = remember(bilingualPref, refreshTick) {
+        resolveLanguagesSummary(bilingualPref)
+    }
 
     HigNavigationScaffold(
         inlineTitle = "Idiomas e dicionários",
@@ -513,7 +589,7 @@ fun LanguagesAndDictsScreen(
             ) {
                 HigNavigationRow(
                     title = "Dicionários offline",
-                    trailingValue = "PT · EN",
+                    trailingValue = dictSummary,
                     onClick = onClickDictionaries
                 )
                 HigInsetDivider(hasLeadingIcon = false)
@@ -583,7 +659,7 @@ fun TypingAndCorrectionScreen(
 
             HigInsetGroupedSection(
                 header = "Correção",
-                footer = "Palavras desfeitas com Backspace são aprendidas já na 1ª vez."
+                footer = "Palavras revertidas com Backspace são aprendidas já na primeira vez."
             ) {
                 HigToggleRow(
                     title = "Autocorreção",
@@ -639,7 +715,7 @@ fun TypingAndCorrectionScreen(
                 HigInsetDivider(hasLeadingIcon = false)
                 HigNavigationRow(
                     title = "Digitação por deslize",
-                    trailingValue = if (gestureEnabled) "Ativo" else "Off",
+                    trailingValue = if (gestureEnabled) "Ativo" else "Inativo",
                     onClick = onClickGestureTyping
                 )
             }
@@ -657,24 +733,30 @@ fun TypingAndCorrectionScreen(
 }
 
 /**
- * Folder 5: Aprendizado e Dynamic Tap (signature T.A.S.K. engine folder)
+ * Folder 5: Dynamic Tap (signature T.A.S.K. adaptive engine folder)
+ * Cleanly separates ESSENTIAL controls, editable Learned Words, and collapsible ENGINEERING Diagnostics.
  */
 @Composable
 fun DynamicTapScreen(
     onClickBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var refreshTick by remember { mutableIntStateOf(0) }
+    var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
 
     val telemetry = remember(refreshTick) {
         TaskHitboxBridge.getTelemetrySnapshot(context)
     }
+    val learnedWords = remember(refreshTick) {
+        TaskHitboxBridge.getLearnedWordsList(context)
+    }
 
     HigNavigationScaffold(
-        inlineTitle = "Aprendizado",
+        inlineTitle = "Dynamic Tap",
         scrollState = scrollState,
         onClickBack = onClickBack,
         backLabel = "T.A.S.K.",
@@ -689,48 +771,15 @@ fun DynamicTapScreen(
             verticalArrangement = Arrangement.spacedBy(HigTokens.SectionGap)
         ) {
             HigLargeTitleHeader(
-                title = "Aprendizado e Dynamic Tap",
+                title = "Dynamic Tap",
                 scrollState = scrollState,
                 modifier = Modifier.padding(top = 6.dp)
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    HigMetricTile(
-                        value = "${"%.2f".format(telemetry.p99LatencyMs)}ms",
-                        label = "Latência p99",
-                        accent = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    HigMetricTile(
-                        value = "${telemetry.rescuedTaps}",
-                        label = "Toques resgatados",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    HigMetricTile(
-                        value = "${telemetry.adaptedKeyCount}/26",
-                        label = "Teclas adaptadas",
-                        modifier = Modifier.weight(1f)
-                    )
-                    HigMetricTile(
-                        value = "${telemetry.blockedAutocorrectWords}",
-                        label = "Palavras aprendidas",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
+            // 1. Essential User Controls
             HigInsetGroupedSection(
                 header = "Motor adaptativo",
-                footer = "Núcleo central de 32% travado protege siglas e nomes. OFF mantém as zonas ativas; Sutil destaca apenas o brilho das próximas letras sem grade."
+                footer = "Desligado mantém o aprendizado ativo em segundo plano. Sutil realça as próximas letras prováveis sem exibir grade. O núcleo central de 32% permanece travado para proteger siglas e nomes."
             ) {
                 HigToggleRow(
                     title = "Aprendizado por tecla",
@@ -752,7 +801,8 @@ fun DynamicTapScreen(
                         text = "Amplitude adaptativa",
                         fontFamily = TalInter,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     HigSegmentedControl(
@@ -772,10 +822,11 @@ fun DynamicTapScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Overlay de zonas 2D",
+                        text = "Guia visual das teclas",
                         fontFamily = TalInter,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     HigSegmentedControl(
@@ -789,39 +840,205 @@ fun DynamicTapScreen(
                 }
             }
 
-            HigInsetGroupedSection(header = "Calibração por fileira") {
-                HigMetricRow("Perfil ativo", telemetry.activePostureLabel)
-                HigInsetDivider()
-                HigMetricRow("Mapa direcional", telemetry.topAdaptedSummary)
-                HigInsetDivider()
-                HigMetricRow("Pares erro -> correção", "${telemetry.learnedCorrectionPairs}")
-                HigInsetDivider()
-                HigMetricRow("Amostras acumuladas", "${telemetry.calibrationSamples}")
-                HigInsetDivider()
-                val rowNames = listOf("QWERTY", "ASDF", "ZXCV", "Base")
-                for (r in 0 until 4) {
-                    val bx = telemetry.rowBiasX[r] * 100f
-                    val by = telemetry.rowBiasY[r] * 100f
-                    HigMetricRow("Fileira ${rowNames[r]}", "dx=${"%+.1f".format(bx)}%  dy=${"%+.1f".format(by)}%")
-                    HigInsetDivider()
+            // 2. Concise User-Facing Progress Summary
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                HigMetricTile(
+                    value = "${telemetry.rescuedTaps}",
+                    label = "Toques resgatados",
+                    accent = true,
+                    modifier = Modifier.weight(1f)
+                )
+                HigMetricTile(
+                    value = "${telemetry.adaptedKeyCount}/26",
+                    label = "Teclas adaptadas",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // 3. Individual Learned Words Manager with 1-tap Undo
+            HigInsetGroupedSection(
+                header = "Palavras aprendidas (${learnedWords.size})",
+                footer = if (learnedWords.isEmpty()) {
+                    "Palavras revertidas com Backspace são gravadas automaticamente e protegidas da autocorreção."
+                } else {
+                    "Toque no X para remover uma palavra específica sem apagar o restante do aprendizado."
                 }
+            ) {
+                if (learnedWords.isEmpty()) {
+                    HigMetricRow("Vocabulário aprendido", "Nenhuma palavra")
+                } else {
+                    learnedWords.forEachIndexed { idx, word ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = HigTokens.RowMinHeight)
+                                .padding(start = HigTokens.RowPadH, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = word,
+                                fontFamily = TalInter,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 17.sp,
+                                lineHeight = 22.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (TaskHitboxBridge.removeLearnedWord(context, word)) {
+                                            refreshTick++
+                                            scope.launch {
+                                                val res = snackbarHostState.showSnackbar(
+                                                    message = "\"$word\" removida.",
+                                                    actionLabel = "Desfazer",
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (res == SnackbarResult.ActionPerformed) {
+                                                    TaskHitboxBridge.restoreLearnedWord(context, word)
+                                                    refreshTick++
+                                                }
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close_rounded),
+                                    contentDescription = "Remover $word",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (idx < learnedWords.lastIndex) {
+                            HigInsetDivider(hasLeadingIcon = false)
+                        }
+                    }
+                }
+            }
+
+            // 4. Collapsible ENGINEERING Diagnostics (separated cleanly from daily controls)
+            HigInsetGroupedSection(header = "Engenharia") {
+                val chevronRotation by animateFloatAsState(
+                    targetValue = if (diagnosticsExpanded) 270f else 180f,
+                    animationSpec = HigTokens.QuickSpring,
+                    label = "diagChevron"
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        .heightIn(min = HigTokens.RowMinHeight)
+                        .clickable(role = Role.Button) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            diagnosticsExpanded = !diagnosticsExpanded
+                        }
+                        .padding(horizontal = HigTokens.RowPadH, vertical = HigTokens.RowPadV),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Diagnóstico",
+                            fontFamily = TalInter,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${"%.2f".format(PtBrLocale, telemetry.p99LatencyMs)} ms · ${telemetry.activePostureLabel}",
+                            fontFamily = TalInter,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arrow_left_rounded),
+                        contentDescription = if (diagnosticsExpanded) "Recolher diagnóstico" else "Expandir diagnóstico",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .size(18.dp)
+                            .rotate(chevronRotation)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = diagnosticsExpanded,
+                    enter = expandVertically(tween(220, easing = HigTokens.DecelEase)) + fadeIn(),
+                    exit = shrinkVertically(tween(160)) + fadeOut()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HigInsetDivider()
+                        HigMetricRow("Latência p99", "${"%.2f".format(PtBrLocale, telemetry.p99LatencyMs)} ms")
+                        HigInsetDivider()
+                        HigMetricRow("Perfil ativo", telemetry.activePostureLabel)
+                        HigInsetDivider()
+                        HigMetricRow("Mapa direcional", telemetry.topAdaptedSummary)
+                        HigInsetDivider()
+                        HigMetricRow("Correções aprendidas", "${telemetry.learnedCorrectionPairs}")
+                        HigInsetDivider()
+                        HigMetricRow("Amostras acumuladas", "${telemetry.calibrationSamples}")
+                        HigInsetDivider()
+                        val rowNames = listOf("QWERTY", "ASDF", "ZXCV", "Base")
+                        for (r in 0 until 4) {
+                            val bx = telemetry.rowBiasX[r] * 100f
+                            val by = telemetry.rowBiasY[r] * 100f
+                            HigMetricRow(
+                                "Fileira ${rowNames[r]}",
+                                "dx=${"%+.1f".format(PtBrLocale, bx)}%  dy=${"%+.1f".format(PtBrLocale, by)}%"
+                            )
+                            HigInsetDivider()
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp)
+                        ) {
+                            HigSecondaryButton(
+                                text = "Zerar métricas",
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    TaskHitboxBridge.resetTelemetry()
+                                    refreshTick++
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5. Destructive Reset (unmistakable WCAG AA semantic red + 1-tap Undo)
+            HigInsetGroupedSection(
+                footer = "Apaga a calibração das teclas e o vocabulário aprendido. Você pode desfazer logo após tocar."
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
                 ) {
                     HigSecondaryButton(
-                        text = "Restaurar",
+                        text = "Redefinir aprendizado",
                         destructive = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             val snapshot = TaskHitboxBridge.captureCalibrationSnapshot()
                             TaskHitboxBridge.resetThumbCalibration(context)
                             refreshTick++
                             scope.launch {
                                 val res = snackbarHostState.showSnackbar(
-                                    message = "Aprendizado e vocabulário restaurados.",
+                                    message = "Aprendizado e vocabulário redefinidos.",
                                     actionLabel = "Desfazer",
                                     duration = SnackbarDuration.Short
                                 )
@@ -830,14 +1047,6 @@ fun DynamicTapScreen(
                                     refreshTick++
                                 }
                             }
-                        }
-                    )
-                    HigSecondaryButton(
-                        text = "Zerar métricas",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            TaskHitboxBridge.resetTelemetry()
-                            refreshTick++
                         }
                     )
                 }
@@ -885,25 +1094,25 @@ fun UpdatesAndAboutScreen(
 
             HigInsetGroupedSection(
                 header = "Atualizações e privacidade",
-                footer = "Sem permissão de internet no app. O download ocorre direto pelo navegador e mantém o teclado 100% offline."
+                footer = "Sem permissão de rede no app. O download ocorre pelo navegador e mantém o teclado 100% offline."
             ) {
                 HigMetricRow("Versão instalada", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 HigInsetDivider()
-                HigMetricRow("Permissão INTERNET", "Ausente (0)")
+                HigMetricRow("Acesso à rede", "Sem permissão")
                 HigInsetDivider()
-                HigMetricRow("RAM Trie", "${telemetry.estimatedTrieRamKb} KB")
+                HigMetricRow("Memória dos dicionários", "${telemetry.estimatedTrieRamKb} KB")
                 HigInsetDivider()
                 HigMetricRow("Assinatura", "c8ccda66…1e0b5")
                 HigInsetDivider()
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     HigPrimaryButton(
                         text = "Baixar atualização",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             val intent = Intent(Intent.ACTION_VIEW, Links.GITHUB_LATEST_APK.toUri())
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -918,8 +1127,8 @@ fun UpdatesAndAboutScreen(
                         }
                     )
                     HigSecondaryButton(
-                        text = "Ver novidades",
-                        modifier = Modifier.weight(1f),
+                        text = "Ver todas as versões",
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             val intent = Intent(Intent.ACTION_VIEW, Links.GITHUB_RELEASES.toUri())
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -938,7 +1147,7 @@ fun UpdatesAndAboutScreen(
 
             HigInsetGroupedSection(header = "Informações") {
                 HigNavigationRow(
-                    title = "Licença, wiki e logs",
+                    title = "Licença, dicas e logs",
                     onClick = onClickProjectAbout
                 )
             }
@@ -1099,8 +1308,8 @@ internal fun MiniKeyboardThemeCard(
                         text = spec.title,
                         fontFamily = TalInter,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1108,8 +1317,8 @@ internal fun MiniKeyboardThemeCard(
                     Text(
                         text = spec.subtitle,
                         fontFamily = TalInter,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

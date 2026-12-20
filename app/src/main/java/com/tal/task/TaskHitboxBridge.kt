@@ -54,10 +54,10 @@ import kotlin.math.sqrt
 object TaskHitboxBridge {
 
     enum class VisualizerMode(val label: String) {
-        OFF("OFF"),
+        OFF("Desligado"),
         SUBTLE("Sutil"),
-        OVERLAY("Pred"),
-        ENGINEERING("Eng");
+        OVERLAY("Zonas"),
+        ENGINEERING("Técnico");
 
         fun next(): VisualizerMode = when (this) {
             OFF -> SUBTLE
@@ -3083,6 +3083,55 @@ object TaskHitboxBridge {
             }
         }
         return results
+    }
+
+    /**
+     * Returns all currently learned custom words (newest-first) for inspection & per-word deletion in Settings.
+     */
+    @JvmStatic
+    fun getLearnedWordsList(context: Context): List<String> {
+        ensureInitialized(context)
+        synchronized(stateLock) {
+            if (learnedCustomWords.isEmpty()) return emptyList()
+            return learnedCustomWords.values.toList().asReversed()
+        }
+    }
+
+    /**
+     * Removes a single learned custom word (and its autocorrect revert shield) and persists immediately.
+     */
+    @JvmStatic
+    fun removeLearnedWord(context: Context, word: String): Boolean {
+        ensureInitialized(context)
+        val cleaned = cleanUserWord(word)
+        val h = fnv1aFolded(cleaned.ifEmpty { word })
+        if (h == 0L) return false
+        val removed: Boolean
+        synchronized(stateLock) {
+            val hadWord = learnedCustomWords.remove(h) != null
+            val hadShield = revertShieldCounts.remove(h) != null
+            removed = hadWord || hadShield
+        }
+        if (removed) {
+            persistLearningProfileAsync(context.applicationContext)
+        }
+        return removed
+    }
+
+    /**
+     * Restores a single learned custom word (used by Undo after per-word removal in Settings).
+     */
+    @JvmStatic
+    fun restoreLearnedWord(context: Context, word: String) {
+        ensureInitialized(context)
+        val cleaned = cleanUserWord(word)
+        if (!isLearnableUserWord(cleaned)) return
+        val h = fnv1aFolded(cleaned)
+        if (h == 0L) return
+        synchronized(stateLock) {
+            incrementRevertShieldLocked(h, cleaned)
+        }
+        persistLearningProfileAsync(context.applicationContext)
     }
 
     /**

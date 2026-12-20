@@ -61,6 +61,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.utils.TalColors
 import helium314.keyboard.latin.utils.TalInter
 import helium314.keyboard.latin.utils.TalJetBrainsMono
 import helium314.keyboard.latin.utils.TalSpaceGrotesk
@@ -126,7 +127,7 @@ fun WelcomeWizard(
                 modifier = Modifier.padding(top = 12.dp)
             ) {
                 Surface(
-                    color = Color(0xFF080808),
+                    color = TalColors.AbsoluteBlack,
                     shape = RoundedCornerShape(24.dp),
                     border = BorderStroke(HigTokens.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                     modifier = Modifier.size(96.dp)
@@ -150,8 +151,8 @@ fun WelcomeWizard(
                 Text(
                     text = "Teclado inteligente 100% offline com Dynamic Tap adaptativo por tecla.",
                     fontFamily = TalInter,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
@@ -182,7 +183,7 @@ fun WelcomeWizard(
                         0 -> {
                             HigInsetGroupedSection(header = "Destaques") {
                                 HigOnboardingHighlightRow(
-                                    iconRes = R.drawable.ic_settings_correction,
+                                    iconRes = R.drawable.ic_settings_dynamic_tap,
                                     title = "Dynamic Tap por tecla",
                                     body = "Aprende onde seu polegar toca e expande cada tecla na direção certa."
                                 )
@@ -406,15 +407,15 @@ private fun HigOnboardingHighlightRow(
                 text = title,
                 fontFamily = TalInter,
                 fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
+                fontSize = 17.sp,
                 lineHeight = 22.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = body,
                 fontFamily = TalInter,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp)
             )

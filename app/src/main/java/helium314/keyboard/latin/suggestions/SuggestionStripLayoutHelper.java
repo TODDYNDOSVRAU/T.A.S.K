@@ -351,6 +351,9 @@ final class SuggestionStripLayoutHelper {
         for (int positionInStrip = 0; positionInStrip < countInStrip; positionInStrip++) {
             if (positionInStrip != 0) {
                 final View divider = mDividerViews.get(positionInStrip);
+                final boolean leftHasText = !TextUtils.isEmpty(mWordViews.get(positionInStrip - 1).getText());
+                final boolean rightHasText = !TextUtils.isEmpty(mWordViews.get(positionInStrip).getText());
+                divider.setVisibility((wordCountToShow > 0 && leftHasText && rightHasText) ? View.VISIBLE : View.INVISIBLE);
                 // Add divider if this isn't the left most suggestion in suggestions strip.
                 addDivider(stripView, divider);
                 x += divider.getMeasuredWidth();

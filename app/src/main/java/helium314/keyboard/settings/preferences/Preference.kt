@@ -56,15 +56,15 @@ fun PreferenceCategory(
     modifier: Modifier = Modifier,
 ) {
     Text(
-        text = title.uppercase(),
+        text = title,
         modifier = modifier
             .padding(top = 18.dp, start = 16.dp, end = 16.dp, bottom = 6.dp)
             .semantics { heading() },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontFamily = TalJetBrainsMono,
+        fontFamily = TalInter,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp
+        fontSize = 13.sp,
+        lineHeight = 18.sp
     )
 }
 
@@ -100,7 +100,7 @@ fun Preference(
                 text = name,
                 fontFamily = TalInter,
                 fontWeight = FontWeight.Medium,
-                fontSize = 18.sp,
+                fontSize = 17.sp,
                 lineHeight = 22.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,

@@ -1,0 +1,12 @@
+<!--
+    T.A.S.K. Dynamic Tap semantic icon — concentric adaptive target reticle (24 dp, 960 viewport matching Material Symbols).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <path
+        android:fillColor="@color/foreground"
+        android:pathData="M440,877v-82q-107,-14 -180.5,-87.5T172,527H90v-80h82q14,-107 87.5,-180.5T440,179V97h80v82q107,14 180.5,87.5T788,447h82v80h-82q-14,107 -87.5,180.5T520,795v82h-80ZM480,717q97,0 163.5,-66.5T710,487q0,-97 -66.5,-163.5T480,257q-97,0 -163.5,66.5T250,487q0,97 66.5,163.5T480,717ZM480,587q-42,0 -71,-29t-29,-71q0,-42 29,-71t71,-29q42,0 71,29t29,71q0,42 -29,71t-71,29Z" />
+</vector>

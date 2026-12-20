@@ -26,6 +26,8 @@ import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
@@ -220,7 +222,27 @@ public final class EmojiPalettesView extends LinearLayout
                 R.styleable.EmojiPalettesView, defStyle, R.style.EmojiPalettesView);
         mEmojiCategory = new EmojiCategory(context, layoutSet, emojiPalettesViewAttr);
         emojiPalettesViewAttr.recycle();
-        setFitsSystemWindows(true);
+        setFitsSystemWindows(false);
+        ViewCompat.setOnApplyWindowInsetsListener(this, (v, insets) -> {
+            final int navBottom = Settings.getValues().mIsFloatingKeyboard
+                    ? 0
+                    : insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
+            if (v.getPaddingBottom() != navBottom) {
+                v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), navBottom);
+            }
+            return insets;
+        });
+    }
+
+    private void syncBottomNavInset() {
+        final WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(this);
+        final int navBottom = (Settings.getValues().mIsFloatingKeyboard || rootInsets == null)
+                ? 0
+                : rootInsets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
+        if (getPaddingBottom() != navBottom) {
+            setPadding(getPaddingLeft(), getPaddingTop(), getPaddingRight(), navBottom);
+        }
+        ViewCompat.requestApplyInsets(this);
     }
 
     @Override
@@ -371,6 +393,7 @@ public final class EmojiPalettesView extends LinearLayout
         new EmojiLayoutParams(getResources()).setEmojiListProperties(mPager); // necessary when floating
         mEmojiCategory.reloadRecents(); // in case recents changed from outside emoji keyboards
         setupSidePadding();
+        syncBottomNavInset();
         initDictionaryFacilitator();
     }
 
@@ -389,6 +412,8 @@ public final class EmojiPalettesView extends LinearLayout
 
     private void setupBottomRowKeyboard(EditorInfo editorInfo, KeyboardActionListener keyboardActionListener) {
         MainKeyboardView keyboardView = findViewById(R.id.bottom_row_keyboard);
+        keyboardView.setFitsSystemWindows(false);
+        keyboardView.setPadding(keyboardView.getPaddingLeft(), keyboardView.getPaddingTop(), keyboardView.getPaddingRight(), 0);
         keyboardView.setKeyboardActionListener(keyboardActionListener);
         PointerTracker.switchTo(keyboardView);
         KeyboardLayoutSet kls = KeyboardLayoutSet.Builder.Companion.buildEmojiClipBottomRow(getContext(), editorInfo);

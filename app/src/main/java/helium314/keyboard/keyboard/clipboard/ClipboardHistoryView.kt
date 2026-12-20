@@ -14,6 +14,8 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.KeyboardActionListener
@@ -71,7 +73,25 @@ class ClipboardHistoryView @JvmOverloads constructor(
         val keyboardViewAttr = context.obtainStyledAttributes(attrs, R.styleable.KeyboardView, defStyle, R.style.KeyboardView)
         keyBackgroundId = keyboardViewAttr.getResourceId(R.styleable.KeyboardView_keyBackground, 0)
         keyboardViewAttr.recycle()
-        fitsSystemWindows = true
+        fitsSystemWindows = false
+        ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
+            val navBottom = if (Settings.getValues().mIsFloatingKeyboard) 0
+            else insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            if (v.paddingBottom != navBottom) {
+                v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, navBottom)
+            }
+            insets
+        }
+    }
+
+    private fun syncBottomNavInset() {
+        val rootInsets = ViewCompat.getRootWindowInsets(this)
+        val navBottom = if (Settings.getValues().mIsFloatingKeyboard || rootInsets == null) 0
+        else rootInsets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        if (paddingBottom != navBottom) {
+            setPadding(paddingLeft, paddingTop, paddingRight, navBottom)
+        }
+        ViewCompat.requestApplyInsets(this)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -131,6 +151,8 @@ class ClipboardHistoryView @JvmOverloads constructor(
 
     private fun setupBottomRowKeyboard(editorInfo: EditorInfo, listener: KeyboardActionListener) {
         val keyboardView = findViewById<MainKeyboardView>(R.id.bottom_row_keyboard)
+        keyboardView.fitsSystemWindows = false
+        keyboardView.setPadding(keyboardView.paddingLeft, keyboardView.paddingTop, keyboardView.paddingRight, 0)
         keyboardView.setKeyboardActionListener(listener)
         PointerTracker.switchTo(keyboardView)
         val kls = KeyboardLayoutSet.Builder.buildEmojiClipBottomRow(context, editorInfo)
@@ -162,6 +184,7 @@ class ClipboardHistoryView @JvmOverloads constructor(
         KeyboardTypeface.customTypeface()?.let { params.mTypeface = it }
         setupClipKey(params)
         setupBottomRowKeyboard(editorInfo, keyboardActionListener)
+        syncBottomNavInset()
 
         placeholderView.apply {
             KeyboardTypeface.applyToTextView(this)

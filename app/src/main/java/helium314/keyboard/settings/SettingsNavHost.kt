@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings
 
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
@@ -53,9 +56,16 @@ fun SettingsNavHost(
     val dir = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val target = SettingsDestination.navTarget.collectAsState()
 
-    // HIG parallax push/pop: incoming travels 100%, outgoing shifts 30% for physical depth
-    val duration = (280 * getTransitionAnimationScale(LocalContext.current)).toInt()
-    val animation = tween<IntOffset>(durationMillis = duration, easing = HigTokens.DecelEase)
+    // HIG parallax push/pop: critically-damped spring matching internal controls (zero-latency snap when reduced motion is active)
+    val animScale = getTransitionAnimationScale(LocalContext.current)
+    val animation: FiniteAnimationSpec<IntOffset> = if (animScale <= 0f) {
+        snap()
+    } else {
+        spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 438.65f / (animScale * animScale).coerceIn(0.25f, 4f)
+        )
+    }
 
     fun goBack() {
         if (!navController.popBackStack()) onClickBack()

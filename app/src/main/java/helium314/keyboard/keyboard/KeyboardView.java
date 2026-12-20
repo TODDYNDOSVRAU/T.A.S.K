@@ -748,10 +748,11 @@ public class KeyboardView extends View {
                 hintBaseline = -mFontMetrics.top;
                 paint.setTextAlign(Align.CENTER);
             } else if (taskCap && !isFunctionalKeyAndRoundedStyle) {
-                final float targetHintPx = 9.0f * mDensity;
+                final boolean narrowKey = keyWidth < 34f * mDensity;
+                final float targetHintPx = (narrowKey ? 7.8f : 9.0f) * mDensity;
                 paint.setTextSize(Math.min(paint.getTextSize(), targetHintPx));
-                hintX = keyWidth - 5.5f * mDensity;
-                hintBaseline = 3.5f * mDensity - paint.ascent();
+                hintX = keyWidth - (narrowKey ? 3.5f : 5.5f) * mDensity;
+                hintBaseline = (narrowKey ? 2.5f : 3.5f) * mDensity - paint.ascent();
                 paint.setTextAlign(Align.RIGHT);
             } else { // key.hasHintLetter()
                 // The hint letter is placed at top-right corner of the key. Used mainly on phone.

@@ -196,7 +196,7 @@
     <string name="user_dict_word_already_present">Essa palavra já está presente no dicionário do usuário %s. Digite outra.</string>
     <string name="select_color_key">Texto da tecla</string>
     <string name="select_color_spacebar_background">Fundo da barra de espaço</string>
-    <string name="hidden_features_summary">Mostrar funções que podem passar despercebido</string>
+    <string name="hidden_features_summary">Gestos, desfazer e atalhos rápidos</string>
     <string name="switch_language">Alterar idioma</string>
     <string name="toolbar_keys">Selecionar teclas da barra de ferramentas</string>
     <string name="full_left" tools:keep="@string/full_left">Inteiramente para a esquerda</string>
@@ -282,7 +282,7 @@
     <string name="dialog_close">Fechar</string>
     <string name="text_tap_languages">Toque no idioma para abrir configurações</string>
     <string name="settings_screen_appearance">Aparência</string>
-    <string name="hidden_features_title">Descrição de funções escondidas</string>
+    <string name="hidden_features_title">Atalhos e dicas</string>
     <string name="hidden_features_text">armazenamento protegido pelo dispositivo</string>
     <string name="label_go_key">Ir</string>
     <string name="label_done_key">Pronto</string>
@@ -556,4 +556,15 @@
     <string name="gesture_data_no_known_dict">A coleta em segundo plano só registra palavras provenientes de dicionários integrados ou disponíveis no &lt;a href=%s&gt;repositório de dicionários&lt;/a&gt;. No momento, você não tem nenhum dicionário desse tipo ativado.</string>
     <string name="gesture_data_swipe_o_scope">Ferramenta para visualizar dados de gestos: &lt;a href=%s&gt;Swipe-O-Scope&lt;/a&gt;</string>
     <string name="task_undo_delete_swipe">Desfazer</string>
+    <string name="clipboard_empty_hint">Itens copiados aparecem aqui</string>
+    <string name="crash_report_title">Relatórios de erro encontrados</string>
+    <string name="crash_report_message">Existem registros locais de um encerramento inesperado. Você pode exportá-los ou apagá-los.</string>
+    <string name="crash_report_ignore">Ignorar</string>
+    <string name="crash_report_delete">Apagar</string>
+    <string name="crash_report_export">Exportar</string>
+    <string name="show_dpad_key">Tecla direcional (D-pad)</string>
+    <string name="delete_swipe_letters">Letras</string>
+    <string name="delete_swipe_words">Palavras</string>
+    <string name="prefs_enable_hardware_keyboard">Suporte a teclado físico</string>
+    <string name="accent_shifted_icon">Destaque no ícone Shift</string>
 </resources>

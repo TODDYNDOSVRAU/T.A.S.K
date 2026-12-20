@@ -832,9 +832,9 @@ New dictionary:
     <!-- Settings screen title for toolbar preferences -->
     <string name="settings_screen_toolbar">Toolbar</string>
     <!-- Hidden features title -->
-    <string name="hidden_features_title">Description of hidden features</string>
+    <string name="hidden_features_title">Shortcuts and tips</string>
     <!-- Hidden features summary -->
-    <string name="hidden_features_summary">Show features that may go unnoticed</string>
+    <string name="hidden_features_summary">Gestures, undo, and quick actions</string>
     <!-- Title of the link to the web page inserted into messages -->
     <string name="hidden_features_text">device protected storage</string>
     <!-- Hidden features text (might get removed in the future) -->
@@ -1326,5 +1326,13 @@ New dictionary:
 
     <!-- Inline one-tap undo action shown in the suggestion strip right after a Backspace delete-swipe -->
     <string name="task_undo_delete_swipe">Undo</string>
+    <!-- Empty clipboard history calm placeholder -->
+    <string name="clipboard_empty_hint">Copied items appear here</string>
+    <!-- Crash report export dialog -->
+    <string name="crash_report_title">Crash reports found</string>
+    <string name="crash_report_message">Diagnostic logs from a previous error are available locally. You can export or delete them.</string>
+    <string name="crash_report_ignore">Ignore</string>
+    <string name="crash_report_delete">Delete</string>
+    <string name="crash_report_export">Export</string>
     <!-- new strings should go above the section for gesture data gathering -->
 </resources>

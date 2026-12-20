@@ -7,7 +7,7 @@ object Links {
     const val DICTIONARY_NORMAL_SUFFIX = "dictionaries/"
     const val DICTIONARY_EMOJI_CLDR_SUFFIX = "emoji_cldr_signal_dictionaries/"
     const val GITHUB = "https://github.com/TODDYNDOSVRAU/T.A.S.K"
-    const val GITHUB_RELEASES = "$GITHUB/releases/latest"
+    const val GITHUB_RELEASES = "$GITHUB/releases"
     const val GITHUB_LATEST_APK = "$GITHUB/releases/latest"
     const val GITHUB_OBTAINIUM_CONFIG = "$GITHUB/blob/main/obtainium.json"
     const val OBTAINIUM_ADD_URL = "obtainium://add/https://github.com/TODDYNDOSVRAU/T.A.S.K"

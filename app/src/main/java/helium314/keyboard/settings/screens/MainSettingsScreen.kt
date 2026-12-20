@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -31,7 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -55,15 +58,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tal.task.TaskHitboxBridge
 import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.SubtypeSettings
+import helium314.keyboard.latin.utils.TalColors
 import helium314.keyboard.latin.utils.TalInter
 import helium314.keyboard.latin.utils.TalJetBrainsMono
 import helium314.keyboard.latin.utils.TalSpaceGrotesk
 import helium314.keyboard.latin.utils.Theme
+import helium314.keyboard.latin.utils.getActivity
+import helium314.keyboard.latin.utils.locale
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.previewDark
 import helium314.keyboard.settings.HigInsetDivider
@@ -80,10 +90,10 @@ import helium314.keyboard.settings.initPreview
 import kotlinx.coroutines.delay
 
 /**
- * T.A.S.K. v4.5.0 — Slim Hierarchical Settings Root (HIG Inset-Grouped Folders × T.A.L. v1.2).
+ * T.A.S.K. v4.8.0 — Slim Hierarchical Settings Root (HIG Inset-Grouped Folders × T.A.L. v1.2).
  *
- * Single quiet root list with zero bottom tabs and zero loose toggles:
- * - Collapsing large title + inline capsule search
+ * Single quiet root list with live reactive preference summaries:
+ * - Collapsing large title + inline capsule search (zero duplicate header during search)
  * - Compact identity card with 1-tap expandable keyboard tester
  * - 7 zero-overlap category folders organized in 3 organic blocks (Teclado, Escrita, Sistema)
  */
@@ -102,12 +112,25 @@ fun MainSettingsScreen(
     val prefs = remember(context) { context.prefs() }
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    var refreshTick by remember { mutableIntStateOf(0) }
+    val settingsActivity = remember(context) { context.getActivity() as? SettingsActivity }
+    val prefTick = settingsActivity?.prefChanged?.collectAsState()?.value ?: 0
+    var resumeTick by remember { mutableIntStateOf(0) }
     var playgroundExpanded by rememberSaveable { mutableStateOf(false) }
     var testInput by rememberSaveable { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf(TextFieldValue()) }
     val playgroundFocus = remember { FocusRequester() }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(playgroundExpanded) {
         if (playgroundExpanded) {
@@ -120,24 +143,27 @@ fun MainSettingsScreen(
         searchQuery = TextFieldValue()
     }
 
-    val activeThemeKey = remember(refreshTick) {
-        prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT)
-            ?: Defaults.PREF_THEME_COLORS_NIGHT
+    val stateKey = prefTick * 31 + resumeTick
+    val activeThemeSummary = remember(stateKey) {
+        resolveActiveThemeSummary(prefs)
     }
-    val heightScale = remember(refreshTick) { Settings.readHeightScale(prefs, false, false) }
-    val autocorrectOn = remember(refreshTick) {
+    val heightScale = remember(stateKey) { Settings.readHeightScale(prefs, false, false) }
+    val autocorrectOn = remember(stateKey) {
         prefs.getBoolean(Settings.PREF_AUTO_CORRECTION, Defaults.PREF_AUTO_CORRECTION)
     }
-    val bilingualOn = remember(refreshTick) {
+    val bilingualOn = remember(stateKey) {
         prefs.getBoolean(Settings.PREF_MULTILINGUAL_PT_EN, Defaults.PREF_MULTILINGUAL_PT_EN)
     }
-    val telemetry = remember(refreshTick, testInput) {
+    val languageSummary = remember(stateKey) {
+        resolveLanguagesSummary(bilingualOn)
+    }
+    val telemetry = remember(stateKey, testInput) {
         TaskHitboxBridge.getTelemetrySnapshot(context)
     }
 
     HigNavigationScaffold(
         inlineTitle = "T.A.S.K.",
-        scrollState = if (searchQuery.text.isBlank()) scrollState else null
+        scrollState = scrollState
     ) {
         Column(
             modifier = Modifier
@@ -155,12 +181,12 @@ fun MainSettingsScreen(
             ) {
                 HigLargeTitleHeader(
                     title = "T.A.S.K.",
-                    scrollState = if (searchQuery.text.isBlank()) scrollState else null
+                    scrollState = scrollState
                 )
                 HigSearchField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = "Buscar ajustes...",
+                    placeholder = "Buscar ajustes…",
                     showCancel = searchQuery.text.isNotEmpty(),
                     onCancel = { searchQuery = TextFieldValue() }
                 )
@@ -191,13 +217,17 @@ fun MainSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Surface(
-                            color = Color(0xFF080808),
+                            color = TalColors.AbsoluteBlack,
                             shape = CircleShape,
+                            border = BorderStroke(
+                                HigTokens.Hairline,
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                            ),
                             modifier = Modifier.size(50.dp)
                         ) {
                             Image(
@@ -211,26 +241,24 @@ fun MainSettingsScreen(
                                 text = "T.A.S.K.",
                                 fontFamily = TalSpaceGrotesk,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
+                                fontSize = 17.sp,
                                 lineHeight = 22.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "v${BuildConfig.VERSION_NAME} · Offline",
                                 fontFamily = TalInter,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         val testInteraction = remember { MutableInteractionSource() }
-                        Surface(
-                            color = if (playgroundExpanded) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                            shape = CircleShape,
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .higPressFeedback(testInteraction, pressedScale = 0.94f)
                                 .clickable(
                                     interactionSource = testInteraction,
@@ -239,17 +267,24 @@ fun MainSettingsScreen(
                                 ) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     playgroundExpanded = !playgroundExpanded
-                                }
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = if (playgroundExpanded) "Fechar" else "Testar",
-                                fontFamily = TalInter,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = if (playgroundExpanded) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                            )
+                            Surface(
+                                color = if (playgroundExpanded) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = if (playgroundExpanded) "Fechar" else "Testar",
+                                    fontFamily = TalInter,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = if (playgroundExpanded) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                )
+                            }
                         }
                     }
 
@@ -278,9 +313,9 @@ fun MainSettingsScreen(
                                     ) {
                                         if (testInput.isEmpty()) {
                                             Text(
-                                                text = "Digite algo para testar...",
+                                                text = "Digite algo para testar…",
                                                 fontFamily = TalInter,
-                                                fontSize = 12.sp,
+                                                fontSize = 15.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -288,11 +323,11 @@ fun MainSettingsScreen(
                                             value = testInput,
                                             onValueChange = {
                                                 testInput = it
-                                                refreshTick++
+                                                resumeTick++
                                             },
                                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                                 color = MaterialTheme.colorScheme.onSurface,
-                                                fontSize = 18.sp
+                                                fontSize = 17.sp
                                             ),
                                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                             minLines = 2,
@@ -306,7 +341,7 @@ fun MainSettingsScreen(
                                 Text(
                                     text = "${telemetry.rescuedTaps} resgates · ${telemetry.adaptedKeyCount}/26 teclas · ${telemetry.blockedAutocorrectWords} aprendidas",
                                     fontFamily = TalJetBrainsMono,
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -318,7 +353,7 @@ fun MainSettingsScreen(
                 HigInsetGroupedSection(header = "Teclado") {
                     HigNavigationRow(
                         title = "Aparência e tema",
-                        trailingValue = themeDisplayName(activeThemeKey),
+                        trailingValue = activeThemeSummary,
                         iconRes = R.drawable.ic_settings_appearance,
                         accentIcon = false,
                         onClick = onClickThemeAndStyle
@@ -326,7 +361,7 @@ fun MainSettingsScreen(
                     HigInsetDivider(hasLeadingIcon = true)
                     HigNavigationRow(
                         title = "Teclas e layout",
-                        trailingValue = "${"%.2f".format(heightScale)}x",
+                        trailingValue = heightScaleDisplayName(heightScale),
                         iconRes = R.drawable.ic_settings_layout,
                         accentIcon = false,
                         onClick = onClickKeysAndLayout
@@ -337,7 +372,7 @@ fun MainSettingsScreen(
                 HigInsetGroupedSection(header = "Escrita") {
                     HigNavigationRow(
                         title = "Idiomas e dicionários",
-                        trailingValue = if (bilingualOn) "PT · EN" else "Ativo",
+                        trailingValue = languageSummary,
                         iconRes = R.drawable.ic_settings_languages,
                         accentIcon = false,
                         onClick = onClickLanguagesAndDicts
@@ -345,7 +380,7 @@ fun MainSettingsScreen(
                     HigInsetDivider(hasLeadingIcon = true)
                     HigNavigationRow(
                         title = "Escrita e correção",
-                        trailingValue = if (autocorrectOn) "Ativo" else "Off",
+                        trailingValue = if (autocorrectOn) "Ativo" else "Inativo",
                         iconRes = R.drawable.ic_settings_correction,
                         accentIcon = false,
                         onClick = onClickTypingAndCorrection
@@ -353,8 +388,8 @@ fun MainSettingsScreen(
                     HigInsetDivider(hasLeadingIcon = true)
                     HigNavigationRow(
                         title = "Dynamic Tap",
-                        trailingValue = if (telemetry.adaptiveEnabled) "Ativo" else "Off",
-                        iconRes = R.drawable.ic_settings_advanced,
+                        trailingValue = if (telemetry.adaptiveEnabled) "Ativo" else "Inativo",
+                        iconRes = R.drawable.ic_settings_dynamic_tap,
                         accentIcon = true, // Single focal T.A.L. accent badge (<=5% rule)
                         onClick = onClickDynamicTap
                     )
@@ -402,6 +437,17 @@ fun MainSettingsScreen(
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+internal fun resolveLanguagesSummary(bilingualOn: Boolean): String {
+    if (bilingualOn) return "PT · EN"
+    val codes = runCatching {
+        SubtypeSettings.getEnabledSubtypes(true)
+            .map { it.locale().language.uppercase() }
+            .distinct()
+            .take(2)
+    }.getOrDefault(emptyList())
+    return if (codes.isEmpty()) "PT" else codes.joinToString(" · ")
 }
 
 @Preview

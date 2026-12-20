@@ -80,6 +80,7 @@ fun SearchSettingsScreen(
     onClickBack: () -> Unit,
     title: String,
     settings: List<Any?>,
+    backLabel: String = "T.A.S.K.",
     content: @Composable (ColumnScope.() -> Unit)? = null
 ) {
     val scrollState = rememberScrollState()
@@ -110,7 +111,7 @@ fun SearchSettingsScreen(
             if (showSearch) setShowSearch(false)
             else onClickBack()
         },
-        backLabel = "Voltar",
+        backLabel = backLabel,
         trailingActions = {
             HigTopBarIconButton(
                 iconRes = R.drawable.sym_keyboard_search_rounded,
@@ -123,7 +124,7 @@ fun SearchSettingsScreen(
                 HigSearchField(
                     value = searchText,
                     onValueChange = { searchText = it },
-                    placeholder = "Buscar configurações...",
+                    placeholder = "Buscar ajustes…",
                     focusRequester = focusRequester,
                     showCancel = true,
                     onCancel = { setShowSearch(false) },
@@ -257,10 +258,14 @@ fun <T : Any?> SearchScreen(
             if (showSearch) setShowSearch(false)
             else onClickBack()
         },
-        backLabel = "Voltar",
+        backLabel = "T.A.S.K.",
         trailingActions = {
             if (icon == null) {
-                IconButton(onClick = { setShowSearch(!showSearch) }) { SearchIcon() }
+                HigTopBarIconButton(
+                    iconRes = R.drawable.sym_keyboard_search_rounded,
+                    contentDescription = "Buscar",
+                    onClick = { setShowSearch(!showSearch) }
+                )
             } else {
                 icon()
             }
@@ -303,7 +308,7 @@ fun <T : Any?> SearchScreen(
                 HigSearchField(
                     value = searchText,
                     onValueChange = { searchText = it },
-                    placeholder = "Buscar...",
+                    placeholder = "Buscar ajustes…",
                     focusRequester = focusRequester,
                     showCancel = true,
                     onCancel = { setShowSearch(false) },
@@ -353,7 +358,7 @@ fun ExpandableSearchField(
         HigSearchField(
             value = search,
             onValueChange = onSearchChange,
-            placeholder = "Buscar...",
+            placeholder = "Buscar ajustes…",
             focusRequester = focusRequester,
             showCancel = true,
             onCancel = onDismiss,
