@@ -335,11 +335,16 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
             int inputX = x;
             int inputY = y;
             if (!isKeyRepeat && code != KeyCode.DELETE && code != KeyCode.MULTIPLE_CODE_POINTS
-                    && code != KeyCode.NOT_SPECIFIED && mKeyboard.hasProximityCharsCorrection(code)
-                    && com.tal.task.TaskHitboxBridge.getRescuedAnchor(
-                            mPointerId, key, x, y, mRescuedAnchorBuf)) {
-                inputX = mRescuedAnchorBuf[0];
-                inputY = mRescuedAnchorBuf[1];
+                    && code != KeyCode.NOT_SPECIFIED && mKeyboard.hasProximityCharsCorrection(code)) {
+                if (com.tal.task.TaskHitboxBridge.getRescuedAnchor(
+                        mPointerId, key, x, y, mRescuedAnchorBuf)) {
+                    inputX = mRescuedAnchorBuf[0];
+                    inputY = mRescuedAnchorBuf[1];
+                } else if (com.tal.task.TaskHitboxBridge.getCalibratedInputCoords(
+                        mKeyboard, key, x, y, mRescuedAnchorBuf)) {
+                    inputX = mRescuedAnchorBuf[0];
+                    inputY = mRescuedAnchorBuf[1];
+                }
             }
             if (!isKeyRepeat) {
                 if (code == KeyCode.DELETE) {

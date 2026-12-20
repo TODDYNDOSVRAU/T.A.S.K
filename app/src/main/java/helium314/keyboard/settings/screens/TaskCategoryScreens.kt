@@ -730,7 +730,7 @@ fun DynamicTapScreen(
 
             HigInsetGroupedSection(
                 header = "Motor adaptativo",
-                footer = "Núcleo central de 44% travado em todas as letras. Overlay OFF mantém as zonas ativas sem marcação visual."
+                footer = "Núcleo central de 32% travado protege siglas e nomes. OFF mantém as zonas ativas; Sutil destaca apenas o brilho das próximas letras sem grade."
             ) {
                 HigToggleRow(
                     title = "Aprendizado por tecla",
@@ -790,6 +790,8 @@ fun DynamicTapScreen(
             }
 
             HigInsetGroupedSection(header = "Calibração por fileira") {
+                HigMetricRow("Perfil ativo", telemetry.activePostureLabel)
+                HigInsetDivider()
                 HigMetricRow("Mapa direcional", telemetry.topAdaptedSummary)
                 HigInsetDivider()
                 HigMetricRow("Pares erro -> correção", "${telemetry.learnedCorrectionPairs}")

@@ -149,6 +149,73 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                     )
                 }
             }
+
+            // Layer-2 offline whole-word rescue (transposition, accidental double-letter, and personal confusion reranking)
+            if (isCorrectionEnabled && !wordComposer.hasDigits() && !wordComposer.isResumed) {
+                val prev1 = ngramContext.getNthPrevWord(1)?.toString()
+                val prev2 = ngramContext.getNthPrevWord(2)?.toString()
+                val isPt = mDictionaryFacilitator.mainLocale.language.equals("pt", ignoreCase = true)
+                val bilingual = com.tal.task.TaskMultilingualHelper.isBilingualPtEnActive(
+                    mDictionaryFacilitator.mainLocale,
+                    Settings.getValues().mSecondaryLocales
+                )
+
+                // Rerank top C++ candidates using learned personal confusion & 2-word context
+                if (suggestionsContainer.size >= 2) {
+                    val topCheck = min(4, suggestionsContainer.size)
+                    var bestIdx = 0
+                    var bestEffScore = suggestionsContainer[0].score +
+                        com.tal.task.TaskHitboxBridge.getCandidateRerankBonus(
+                            typedWordString, suggestionsContainer[0].word, prev2, prev1, isPt
+                        )
+                    for (i in 1 until topCheck) {
+                        val cand = suggestionsContainer[i]
+                        if (cand.isEmoji) continue
+                        val effScore = cand.score + com.tal.task.TaskHitboxBridge.getCandidateRerankBonus(
+                            typedWordString, cand.word, prev2, prev1, isPt
+                        )
+                        if (effScore > bestEffScore + 8) {
+                            bestEffScore = effScore
+                            bestIdx = i
+                        }
+                    }
+                    if (bestIdx > 0) {
+                        val promoted = suggestionsContainer.removeAt(bestIdx)
+                        suggestionsContainer.add(0, promoted)
+                    }
+                }
+
+                // Inject high-confidence Layer-2 transposition or accidental double-letter rescue
+                val alreadyValidInMain = suggestionsContainer.any {
+                    it.word.equals(typedWordString, ignoreCase = true) && it.sourceDict !== Dictionary.DICTIONARY_USER_TYPED
+                }
+                if (!alreadyValidInMain && typedWordString.length >= 3) {
+                    val rescuedWord = com.tal.task.TaskHitboxBridge.findLayer2WordRescue(
+                        typedWordString, prev2, prev1, isPt, bilingual
+                    )
+                    if (rescuedWord != null && !rescuedWord.equals(typedWordString, ignoreCase = true)) {
+                        val existingIdx = suggestionsContainer.indexOfFirst { it.word.equals(rescuedWord, ignoreCase = true) }
+                        if (existingIdx > 0) {
+                            val promoted = suggestionsContainer.removeAt(existingIdx)
+                            suggestionsContainer.add(0, promoted)
+                        } else if (existingIdx < 0) {
+                            val rescueScore = (Settings.getValues().mScoreLimitForAutocorrect + 35).coerceAtLeast(180)
+                            suggestionsContainer.add(
+                                0,
+                                SuggestedWordInfo(
+                                    rescuedWord,
+                                    "",
+                                    rescueScore,
+                                    SuggestedWordInfo.KIND_CORRECTION,
+                                    Dictionary.DICTIONARY_HARDCODED,
+                                    SuggestedWordInfo.NOT_AN_INDEX,
+                                    SuggestedWordInfo.NOT_A_CONFIDENCE
+                                )
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)

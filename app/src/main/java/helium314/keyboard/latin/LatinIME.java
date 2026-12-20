@@ -1414,7 +1414,9 @@ public class LatinIME extends InputMethodService implements
         final MainKeyboardView talKbView = mKeyboardSwitcher.getMainKeyboardView();
         if (talKbView != null) {
             com.tal.task.TaskHitboxBridge.attachKeyboardView(talKbView);
-            if (com.tal.task.TaskHitboxBridge.isVisualizerActive(this)) {
+            if (com.tal.task.TaskHitboxBridge.isSubtleGlyphCueActive()) {
+                talKbView.invalidateAllKeys();
+            } else if (com.tal.task.TaskHitboxBridge.isVisualizerActive(this)) {
                 talKbView.invalidate();
             }
         }

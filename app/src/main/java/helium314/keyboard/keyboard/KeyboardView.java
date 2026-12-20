@@ -685,7 +685,12 @@ public class KeyboardView extends View {
                 paint.setColor(Color.TRANSPARENT);
                 paint.clearShadowLayer();
             }
-            blendAlpha(paint, params.mAnimAlpha);
+            int labelAlpha = params.mAnimAlpha;
+            if (taskCap && label.length() == 1 && !key.isPressed()
+                    && com.tal.task.TaskHitboxBridge.isSubtleGlyphCueActive()) {
+                labelAlpha = Math.round(labelAlpha * com.tal.task.TaskHitboxBridge.getSubtleGlyphAlphaMultiplier(key.getCode()));
+            }
+            blendAlpha(paint, labelAlpha);
             canvas.drawText(label, 0, label.length(), labelX, labelBaseline, paint);
             // Turn off drop shadow and reset x-scale.
             paint.clearShadowLayer();

@@ -361,7 +361,7 @@ class TaskV35ForensicStabilityTest {
         TaskHitboxBridge.ensureInitialized(ctx)
 
         val snap = TaskHitboxBridge.getTelemetrySnapshot(ctx)
-        assertEquals(2, prefs.getInt("profile_schema", 0), "Legacy v1 profile must upgrade to schema v2")
+        assertTrue(prefs.getInt("profile_schema", 0) >= 2, "Legacy v1 profile must upgrade to schema v2+")
         assertEquals(0, snap.calibrationSamples, "Poisoned v1 calibration samples must be reset")
         assertEquals(0, snap.learnedCorrectionPairs, "Poisoned v1 learned pairs must be reset")
         assertEquals(0f, snap.rowBiasX[0], 0.0001f, "Poisoned v1 rowBiasX must be reset")
