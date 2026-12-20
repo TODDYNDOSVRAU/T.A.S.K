@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.tal.task.TaskHitboxBridge
+import com.tal.task.TaskPopupLearner
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.KeyboardTheme
 import helium314.keyboard.latin.BuildConfig
@@ -348,6 +349,12 @@ fun KeysAndLayoutScreen(
     var popupOnPref by remember(refreshTick) {
         mutableStateOf(prefs.getBoolean(Settings.PREF_POPUP_ON, Defaults.PREF_POPUP_ON))
     }
+    var longPressNoDragPref by remember(refreshTick) {
+        mutableStateOf(prefs.getBoolean(Settings.PREF_LONG_PRESS_NO_DRAG, Defaults.PREF_LONG_PRESS_NO_DRAG))
+    }
+    var popupAdaptiveFirstPref by remember(refreshTick) {
+        mutableStateOf(prefs.getBoolean(Settings.PREF_POPUP_ADAPTIVE_FIRST, Defaults.PREF_POPUP_ADAPTIVE_FIRST))
+    }
     var vibratePref by remember(refreshTick) {
         mutableStateOf(prefs.getBoolean(Settings.PREF_VIBRATE_ON, Defaults.PREF_VIBRATE_ON))
     }
@@ -461,6 +468,29 @@ fun KeysAndLayoutScreen(
                         popupOnPref = enabled
                         prefs.edit { putBoolean(Settings.PREF_POPUP_ON, enabled) }
                         KeyboardSwitcher.getInstance().setThemeNeedsReload()
+                        refreshTick++
+                    }
+                )
+                HigInsetDivider(hasLeadingIcon = false)
+                HigToggleRow(
+                    title = "Segurar seleciona sem arrastar",
+                    subtitle = "Soltar a tecla confirma a 1ª opção do menu",
+                    checked = longPressNoDragPref,
+                    onCheckedChange = { enabled ->
+                        longPressNoDragPref = enabled
+                        prefs.edit { putBoolean(Settings.PREF_LONG_PRESS_NO_DRAG, enabled) }
+                        refreshTick++
+                    }
+                )
+                HigInsetDivider(hasLeadingIcon = false)
+                HigToggleRow(
+                    title = "Alternativa mais usada primeiro",
+                    subtitle = "Promove o acento ou símbolo mais escolhido de cada tecla",
+                    checked = popupAdaptiveFirstPref,
+                    onCheckedChange = { enabled ->
+                        popupAdaptiveFirstPref = enabled
+                        prefs.edit { putBoolean(Settings.PREF_POPUP_ADAPTIVE_FIRST, enabled) }
+                        TaskPopupLearner.bumpGeneration()
                         refreshTick++
                     }
                 )

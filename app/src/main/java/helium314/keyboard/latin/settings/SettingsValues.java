@@ -104,6 +104,8 @@ public class SettingsValues {
     public final String mShowMorePopupKeys;
     public final List<String> mPopupKeyOrder;
     public final List<String> mPopupKeyHintOrder;
+    public final boolean mLongPressNoDrag;
+    public final boolean mPopupAdaptiveFirst;
     public final List<Locale> mSecondaryLocales;
     public final boolean mBigramPredictionEnabled;// Use bigrams to predict the next word when there is no input for it yet
     public final boolean mSuggestPunctuation;
@@ -311,6 +313,8 @@ public class SettingsValues {
 
         mPopupKeyOrder = SubtypeUtilsKt.getPopupKeyOrder(selectedSubtype, prefs);
         mPopupKeyHintOrder = SubtypeUtilsKt.getPopupKeyHintOrder(selectedSubtype, prefs);
+        mLongPressNoDrag = prefs.getBoolean(Settings.PREF_LONG_PRESS_NO_DRAG, Defaults.PREF_LONG_PRESS_NO_DRAG);
+        mPopupAdaptiveFirst = prefs.getBoolean(Settings.PREF_POPUP_ADAPTIVE_FIRST, Defaults.PREF_POPUP_ADAPTIVE_FIRST);
         mAddToPersonalDictionary = prefs.getBoolean(Settings.PREF_ADD_TO_PERSONAL_DICTIONARY, Defaults.PREF_ADD_TO_PERSONAL_DICTIONARY);
         mUseContactsDictionary = false;
         mUseAppsDictionary = false;

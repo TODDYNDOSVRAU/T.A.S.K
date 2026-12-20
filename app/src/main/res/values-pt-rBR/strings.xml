@@ -567,4 +567,8 @@
     <string name="delete_swipe_words">Palavras</string>
     <string name="prefs_enable_hardware_keyboard">Suporte a teclado físico</string>
     <string name="accent_shifted_icon">Destaque no ícone Shift</string>
+    <string name="task_long_press_no_drag">Segurar seleciona sem arrastar</string>
+    <string name="task_long_press_no_drag_summary">Soltar a tecla confirma a 1ª opção do menu</string>
+    <string name="task_popup_adaptive_first">Alternativa mais usada primeiro</string>
+    <string name="task_popup_adaptive_first_summary">Promove o acento ou símbolo mais escolhido de cada tecla</string>
 </resources>

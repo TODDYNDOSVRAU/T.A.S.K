@@ -20,14 +20,20 @@ import helium314.keyboard.latin.utils.TypefaceUtils;
 
 public final class PopupKeysKeyboard extends Keyboard {
     private final int mDefaultKeyCoordX;
+    private final Key mDefaultKey;
 
-    PopupKeysKeyboard(final PopupKeysKeyboardParams params) {
+    PopupKeysKeyboard(final PopupKeysKeyboardParams params, final Key defaultKey) {
         super(params);
         mDefaultKeyCoordX = params.getDefaultKeyCoordX() + params.mAbsolutePopupKeyWidth / 2;
+        mDefaultKey = defaultKey;
     }
 
     public int getDefaultCoordX() {
         return mDefaultKeyCoordX;
+    }
+
+    public Key getDefaultKey() {
+        return mDefaultKey;
     }
 
     static class PopupKeysKeyboardParams extends KeyboardParams {
@@ -244,6 +250,7 @@ public final class PopupKeysKeyboard extends Keyboard {
 
     public static class Builder extends KeyboardBuilder<PopupKeysKeyboardParams> {
         private final Key mParentKey;
+        private final PopupKeySpec[] mPopupKeys;
 
         private static final float LABEL_PADDING_RATIO = 0.2f;
         private static final float DIVIDER_RATIO = 0.2f;
@@ -262,6 +269,14 @@ public final class PopupKeysKeyboard extends Keyboard {
         public Builder(final Context context, final Key key, final Keyboard keyboard,
                 final boolean isSinglePopupKeyWithPreview, final int keyPreviewVisibleWidth,
                 final int keyPreviewVisibleHeight, final Paint paintToMeasure) {
+            this(context, key, keyboard, isSinglePopupKeyWithPreview, keyPreviewVisibleWidth,
+                    keyPreviewVisibleHeight, paintToMeasure, null);
+        }
+
+        public Builder(final Context context, final Key key, final Keyboard keyboard,
+                final boolean isSinglePopupKeyWithPreview, final int keyPreviewVisibleWidth,
+                final int keyPreviewVisibleHeight, final Paint paintToMeasure,
+                final PopupKeySpec[] popupKeysOverride) {
             super(context, new PopupKeysKeyboardParams());
             mParams.mId = keyboard.mId;
             readAttributes(keyboard.mPopupKeysTemplate);
@@ -271,6 +286,8 @@ public final class PopupKeysKeyboard extends Keyboard {
             mParams.mVerticalGap = keyboard.mVerticalGap / 2;
             // This {@link PopupKeysKeyboard} is invoked from the <code>key</code>.
             mParentKey = key;
+            final PopupKeySpec[] resolvedPopupKeys = popupKeysOverride != null ? popupKeysOverride : key.getPopupKeys();
+            mPopupKeys = resolvedPopupKeys;
 
             final int keyWidth, rowHeight;
             if (isSinglePopupKeyWithPreview) {
@@ -288,7 +305,7 @@ public final class PopupKeysKeyboard extends Keyboard {
                         R.dimen.config_popup_keys_keyboard_key_horizontal_padding)
                         + (key.hasLabelsInPopupKeys()
                                 ? mParams.mAbsolutePopupKeyWidth * LABEL_PADDING_RATIO : 0.0f);
-                keyWidth = getMaxKeyWidth(key, mParams.mAbsolutePopupKeyWidth, padding, paintToMeasure);
+                keyWidth = getMaxKeyWidth(resolvedPopupKeys, mParams.mAbsolutePopupKeyWidth, padding, paintToMeasure);
                 rowHeight = keyboard.mMostCommonKeyHeight;
             }
             final int dividerWidth;
@@ -297,7 +314,7 @@ public final class PopupKeysKeyboard extends Keyboard {
             } else {
                 dividerWidth = 0;
             }
-            final PopupKeySpec[] popupKeys = key.getPopupKeys();
+            final PopupKeySpec[] popupKeys = mPopupKeys;
             final int defaultColumns = key.getPopupKeysColumnNumber();
             final int spaceForKeys = keyboard.mId.getWidth() / keyWidth;
             int finalNumColumns = spaceForKeys >= Math.min(popupKeys.length, defaultColumns)
@@ -309,10 +326,10 @@ public final class PopupKeysKeyboard extends Keyboard {
                     key.isPopupKeysFixedColumn(), key.isPopupKeysFixedOrder(), dividerWidth);
         }
 
-        private static int getMaxKeyWidth(final Key parentKey, final int minKeyWidth,
+        private static int getMaxKeyWidth(final PopupKeySpec[] popupKeys, final int minKeyWidth,
                 final float padding, final Paint paint) {
             int maxWidth = minKeyWidth;
-            for (final PopupKeySpec spec : parentKey.getPopupKeys()) {
+            for (final PopupKeySpec spec : popupKeys) {
                 final String label = spec.mLabel;
                 // If the label is single letter, minKeyWidth is enough to hold the label.
                 if (label != null && StringUtils.codePointCount(label) > 1) {
@@ -328,8 +345,9 @@ public final class PopupKeysKeyboard extends Keyboard {
         public PopupKeysKeyboard build() {
             final PopupKeysKeyboardParams params = mParams;
             final int popupKeyFlags = mParentKey.getPopupKeyLabelFlags();
-            final PopupKeySpec[] popupKeys = mParentKey.getPopupKeys();
+            final PopupKeySpec[] popupKeys = mPopupKeys;
             final int background = mParentKey.hasActionKeyPopups() ? Key.BACKGROUND_TYPE_ACTION : Key.BACKGROUND_TYPE_NORMAL;
+            Key defaultKey = null;
             for (int n = 0; n < popupKeys.length; n++) {
                 final PopupKeySpec popupKeySpec = popupKeys[n];
                 final int row = n / params.mNumColumns;
@@ -340,6 +358,9 @@ public final class PopupKeysKeyboard extends Keyboard {
                 params.onAddKey(key);
 
                 final int pos = params.getColumnPos(n);
+                if (row == 0 && (pos == 0 || defaultKey == null)) {
+                    defaultKey = key;
+                }
                 // The "pos" value represents the offset from the default position. Negative means
                 // left of the default position.
                 if (params.mDividerWidth > 0 && pos != 0) {
@@ -350,7 +371,7 @@ public final class PopupKeysKeyboard extends Keyboard {
                     params.onAddKey(divider);
                 }
             }
-            return new PopupKeysKeyboard(params);
+            return new PopupKeysKeyboard(params, defaultKey);
         }
     }
 

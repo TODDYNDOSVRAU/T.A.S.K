@@ -1334,5 +1334,10 @@ New dictionary:
     <string name="crash_report_ignore">Ignore</string>
     <string name="crash_report_delete">Delete</string>
     <string name="crash_report_export">Export</string>
+    <!-- Long-press zero-drag & adaptive first-choice popup toggles -->
+    <string name="task_long_press_no_drag">Hold selects without dragging</string>
+    <string name="task_long_press_no_drag_summary">Releasing a held key confirms the first menu option</string>
+    <string name="task_popup_adaptive_first">Most-used alternative first</string>
+    <string name="task_popup_adaptive_first_summary">Promotes your most chosen accent or symbol for each key</string>
     <!-- new strings should go above the section for gesture data gathering -->
 </resources>

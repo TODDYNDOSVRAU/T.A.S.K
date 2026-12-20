@@ -922,6 +922,9 @@ object TaskHitboxBridge {
     fun isDynamicTouchActive(): Boolean = dynamicAllowedForField && !inGestureStroke
 
     @JvmStatic
+    fun isLearningAllowedForField(): Boolean = learningAllowedForField
+
+    @JvmStatic
     fun setInGesture(active: Boolean) {
         inGestureStroke = active
     }
@@ -1053,6 +1056,7 @@ object TaskHitboxBridge {
             }
         }
         editor.apply()
+        TaskPopupLearner.reset(context)
     }
 
     data class CalibrationSnapshot(
@@ -1070,7 +1074,8 @@ object TaskHitboxBridge {
         val learnedCorrectionPairs: Int,
         val blockedAutocorrectReverts: Int,
         val revertShieldCounts: Map<Long, Int>,
-        val learnedCustomWords: Map<Long, String> = emptyMap()
+        val learnedCustomWords: Map<Long, String> = emptyMap(),
+        val popupUsage: Map<String, Map<String, Float>> = emptyMap()
     )
 
     @JvmStatic
@@ -1091,7 +1096,8 @@ object TaskHitboxBridge {
                 learnedCorrectionPairs = learnedCorrectionPairs,
                 blockedAutocorrectReverts = blockedAutocorrectReverts,
                 revertShieldCounts = HashMap(revertShieldCounts),
-                learnedCustomWords = LinkedHashMap(learnedCustomWords)
+                learnedCustomWords = LinkedHashMap(learnedCustomWords),
+                popupUsage = TaskPopupLearner.captureSnapshot()
             )
         }
     }
@@ -1128,6 +1134,7 @@ object TaskHitboxBridge {
             zoneGeneration++
         }
         persistLearningProfileAsync(context)
+        TaskPopupLearner.restoreSnapshot(context, snapshot.popupUsage)
     }
 
     @JvmStatic

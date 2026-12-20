@@ -53,6 +53,15 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
     private int mActivePointerId;
 
     protected PopupKeysKeyboardAccessibilityDelegate mAccessibilityDelegate;
+    private String mParentKeyId;
+    private int mDownX;
+    private int mDownY;
+    private boolean mHasDragged;
+    private boolean mNoDragModeActive;
+
+    public void setParentKeyId(final String parentKeyId) {
+        mParentKeyId = parentKeyId;
+    }
 
     public PopupKeysKeyboardView(final Context context, final AttributeSet attrs) {
         this(context, attrs, R.attr.popupKeysKeyboardViewStyle);
@@ -231,15 +240,72 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
         return ((PopupKeysKeyboard)getKeyboard()).getDefaultCoordX();
     }
 
+    private int computeCancelDownDistancePx() {
+        final float density = getResources().getDisplayMetrics().density;
+        final Keyboard kb = getKeyboard();
+        final float rowH = kb != null ? kb.mMostCommonKeyHeight : (48f * density);
+        return Math.round(Math.max(1.8f * rowH, 84f * density));
+    }
+
+    private int projectYForNoDrag(final int y) {
+        final Keyboard kb = getKeyboard();
+        if (kb == null || kb.mOccupiedHeight <= 0) return y;
+        return y >= kb.mOccupiedHeight ? (kb.mOccupiedHeight - 1) : y;
+    }
+
     @Override
     public void onDownEvent(final int x, final int y, final int pointerId, final long eventTime) {
         mActivePointerId = pointerId;
+        mDownX = x;
+        mDownY = y;
+        mHasDragged = false;
+        mNoDragModeActive = helium314.keyboard.latin.settings.Settings.getValues().mLongPressNoDrag;
+        if (mNoDragModeActive && getKeyboard() instanceof PopupKeysKeyboard pkb) {
+            final Key defaultKey = pkb.getDefaultKey();
+            if (defaultKey != null) {
+                if (mCurrentKey != null && mCurrentKey != defaultKey) {
+                    updateReleaseKeyGraphics(mCurrentKey);
+                    invalidateKey(mCurrentKey);
+                }
+                mCurrentKey = defaultKey;
+                updatePressKeyGraphics(defaultKey);
+                invalidateKey(defaultKey);
+                return;
+            }
+        }
         mCurrentKey = detectKey(x, y);
     }
 
     @Override
     public void onMoveEvent(final int x, final int y, final int pointerId, final long eventTime) {
         if (mActivePointerId != pointerId) {
+            return;
+        }
+        if (mNoDragModeActive) {
+            final float density = getResources().getDisplayMetrics().density;
+            final float deadzonePx = 14f * density;
+            final int dx = x - mDownX;
+            final int dy = y - mDownY;
+            if (!mHasDragged) {
+                if ((dx * dx + dy * dy) < (deadzonePx * deadzonePx)) {
+                    return;
+                }
+                mHasDragged = true;
+            }
+            if (dy > computeCancelDownDistancePx()) {
+                if (mCurrentKey != null) {
+                    updateReleaseKeyGraphics(mCurrentKey);
+                    invalidateKey(mCurrentKey);
+                    mCurrentKey = null;
+                }
+                mController.onCancelPopupKeysPanel();
+                return;
+            }
+            final boolean hasOldKey = (mCurrentKey != null);
+            mCurrentKey = detectKey(x, projectYForNoDrag(y));
+            if (hasOldKey && mCurrentKey == null) {
+                mController.onCancelPopupKeysPanel();
+            }
             return;
         }
         final boolean hasOldKey = (mCurrentKey != null);
@@ -253,6 +319,29 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
     @Override
     public void onUpEvent(final int x, final int y, final int pointerId, final long eventTime) {
         if (mActivePointerId != pointerId) {
+            return;
+        }
+        if (mNoDragModeActive) {
+            if (!mHasDragged && mCurrentKey != null) {
+                final Key chosen = mCurrentKey;
+                updateReleaseKeyGraphics(chosen);
+                onKeyInput(chosen, x, y);
+                mCurrentKey = null;
+                return;
+            }
+            if ((y - mDownY) > computeCancelDownDistancePx()) {
+                if (mCurrentKey != null) {
+                    updateReleaseKeyGraphics(mCurrentKey);
+                    mCurrentKey = null;
+                }
+                return;
+            }
+            mCurrentKey = detectKey(x, projectYForNoDrag(y));
+            if (mCurrentKey != null) {
+                updateReleaseKeyGraphics(mCurrentKey);
+                onKeyInput(mCurrentKey, x, y);
+                mCurrentKey = null;
+            }
             return;
         }
         // Calling {@link #detectKey(int,int,int)} here is harmless because the last move event and
@@ -269,10 +358,13 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
      * Performs the specific action for this panel when the user presses a key on the panel.
      */
     protected void onKeyInput(final Key key, final int x, final int y) {
+        if (mParentKeyId != null) {
+            com.tal.task.TaskPopupLearner.recordSelection(getContext(), mParentKeyId, key);
+        }
         if (mListener != null) {
             final int code = key.getCode();
             if (code == KeyCode.MULTIPLE_CODE_POINTS) {
-                mListener.onTextInput(mCurrentKey.getOutputText());
+                mListener.onTextInput(key.getOutputText());
             } else if (code != KeyCode.NOT_SPECIFIED) {
                 if (getKeyboard().hasProximityCharsCorrection(code)) {
                     mListener.onCodeInput(code, x, y, false /* isKeyRepeat */);
@@ -320,6 +412,8 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
 
     @Override
     public void dismissPopupKeysPanel() {
+        mParentKeyId = null;
+        mHasDragged = false;
         if (!isShowingInParent()) {
             return;
         }

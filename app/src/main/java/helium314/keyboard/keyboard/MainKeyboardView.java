@@ -110,6 +110,8 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     private final View mPopupKeysKeyboardContainer;
     private final View mPopupKeysKeyboardForActionContainer;
     private final WeakHashMap<Key, Keyboard> mPopupKeysKeyboardCache = new WeakHashMap<>();
+    private int mPopupCacheGeneration = -1;
+    private boolean mPopupCacheAdaptive = false;
     private final boolean mConfigShowPopupKeysKeyboardAtTouchedPoint;
     // More keys panel (used by both popup keys keyboard and more suggestions view)
     // TODO: Consider extending to support multiple popup keys panels
@@ -485,8 +487,17 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         if (popupKeys == null) {
             return null;
         }
+        final boolean adaptiveFirst = Settings.getValues().mPopupAdaptiveFirst;
+        final int learnerGen = com.tal.task.TaskPopupLearner.getGeneration();
+        if (learnerGen != mPopupCacheGeneration || adaptiveFirst != mPopupCacheAdaptive) {
+            mPopupKeysKeyboardCache.clear();
+            mPopupCacheGeneration = learnerGen;
+            mPopupCacheAdaptive = adaptiveFirst;
+        }
         Keyboard popupKeysKeyboard = mPopupKeysKeyboardCache.get(key);
         if (popupKeysKeyboard == null) {
+            final PopupKeySpec[] orderedPopupKeys = com.tal.task.TaskPopupLearner.reorderPopupSpecs(
+                    getContext(), key, popupKeys, adaptiveFirst);
             // {@link KeyPreviewDrawParams#mPreviewVisibleWidth} should have been set at
             // {@link KeyPreviewChoreographer#placeKeyPreview(Key,TextView,KeyboardIconsSet,KeyDrawParams,int,int[]},
             // though there may be some chances that the value is zero. <code>width == 0</code>
@@ -498,7 +509,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
             final PopupKeysKeyboard.Builder builder = new PopupKeysKeyboard.Builder(
                     getContext(), key, getKeyboard(), isSinglePopupKeyWithPreview,
                     mKeyPreviewDrawParams.getVisibleWidth(),
-                    mKeyPreviewDrawParams.getVisibleHeight(), newLabelPaint(key));
+                    mKeyPreviewDrawParams.getVisibleHeight(), newLabelPaint(key), orderedPopupKeys);
             popupKeysKeyboard = builder.build();
             mPopupKeysKeyboardCache.put(key, popupKeysKeyboard);
         }
@@ -508,6 +519,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         final PopupKeysKeyboardView popupKeysKeyboardView =
                 container.findViewById(R.id.popup_keys_keyboard_view);
         popupKeysKeyboardView.setKeyboard(popupKeysKeyboard);
+        popupKeysKeyboardView.setParentKeyId(com.tal.task.TaskPopupLearner.parentKeyIdFor(key));
         container.measure(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 
         final int[] lastCoords = CoordinateUtils.newInstance();
