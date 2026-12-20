@@ -888,7 +888,12 @@ object TaskHitboxBridge {
                     recomputeProbabilitiesLocked()
                 }
                 if (visualizerMode != VisualizerMode.OFF) {
-                    attachedViewRef?.get()?.postInvalidate()
+                    val v = attachedViewRef?.get()
+                    if (v is helium314.keyboard.keyboard.KeyboardView) {
+                        v.post { v.invalidateAllKeys() }
+                    } else {
+                        v?.postInvalidate()
+                    }
                 }
             }
         }
@@ -902,7 +907,12 @@ object TaskHitboxBridge {
                     recomputeProbabilitiesLocked()
                 }
                 if (visualizerMode != VisualizerMode.OFF) {
-                    attachedViewRef?.get()?.postInvalidate()
+                    val v = attachedViewRef?.get()
+                    if (v is helium314.keyboard.keyboard.KeyboardView) {
+                        v.post { v.invalidateAllKeys() }
+                    } else {
+                        v?.postInvalidate()
+                    }
                 }
             }
         }
@@ -936,6 +946,13 @@ object TaskHitboxBridge {
         if (!isSubtleGlyphCueActive()) return 1.0f
         val ch = toAlphaChar(keyCode) ?: return 1.0f
         return TaskBayesianDecoder.computeSubtleGlyphFactor(charBoosts[ch - 'a'])
+    }
+
+    @JvmStatic
+    fun getSubtleAccentStrength(keyCode: Int): Float {
+        if (!isSubtleGlyphCueActive()) return 0f
+        val ch = toAlphaChar(keyCode) ?: return 0f
+        return TaskBayesianDecoder.computeSubtleAccentStrength(charBoosts[ch - 'a'])
     }
 
     @JvmStatic

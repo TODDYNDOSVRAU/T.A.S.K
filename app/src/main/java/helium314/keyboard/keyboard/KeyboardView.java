@@ -518,7 +518,15 @@ public class KeyboardView extends View {
             } else if (isModifier) {
                 capColor = mColors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND);
             } else {
-                capColor = mColors.get(ColorType.KEY_BACKGROUND);
+                final int baseCap = mColors.get(ColorType.KEY_BACKGROUND);
+                final float subtleStrength = com.tal.task.TaskHitboxBridge.getSubtleAccentStrength(key.getCode());
+                if (subtleStrength > 0.01f) {
+                    final int subtleTint = mIsDarkBackground ? 0xFF7EE3EA : 0xFF0D6C74;
+                    final float blendRatio = (mIsDarkBackground ? 0.19f : 0.14f) * subtleStrength;
+                    capColor = ColorUtils.blendARGB(baseCap, subtleTint, blendRatio);
+                } else {
+                    capColor = baseCap;
+                }
             }
 
             mKeyCapPaint.setStyle(Paint.Style.FILL);
@@ -688,6 +696,11 @@ public class KeyboardView extends View {
             int labelAlpha = params.mAnimAlpha;
             if (taskCap && label.length() == 1 && !key.isPressed()
                     && com.tal.task.TaskHitboxBridge.isSubtleGlyphCueActive()) {
+                final float subtleAccent = com.tal.task.TaskHitboxBridge.getSubtleAccentStrength(key.getCode());
+                if (subtleAccent > 0.01f) {
+                    final int accentInk = mIsDarkBackground ? 0xFF7EE3EA : 0xFF0D6C74;
+                    paint.setColor(ColorUtils.blendARGB(paint.getColor(), accentInk, 0.35f + 0.50f * subtleAccent));
+                }
                 labelAlpha = Math.round(labelAlpha * com.tal.task.TaskHitboxBridge.getSubtleGlyphAlphaMultiplier(key.getCode()));
             }
             blendAlpha(paint, labelAlpha);

@@ -337,18 +337,28 @@ object TaskBayesianDecoder {
     }
 
     /**
-     * Computes a subtle, non-intrusive glyph alpha multiplier in [0.82f, 1.0f] for the optional SUTIL mode.
-     * Top probable next letters stay crisp (1.0f) while very unlikely letters soften gently (down to 0.82f),
-     * guiding thumb aim without any grid, box, or border clutter.
+     * Computes a subtle, non-intrusive glyph alpha multiplier in [0.68f, 1.0f] for the optional SUTIL mode.
+     * Probable next letters stay crisp (1.0f) while unlikely letters soften cleanly to 0.68f.
      */
     @JvmStatic
     fun computeSubtleGlyphFactor(charBoost: Float): Float {
         val clamped = charBoost.coerceIn(0f, 1f)
-        // Only highlight clearly probable keys (boost >= 0.45); gently soften unlikely ones to 0.82.
-        return if (clamped >= 0.65f) {
+        return if (clamped >= 0.55f) {
             1.0f
         } else {
-            min(1.0f, 0.82f + (clamped / 0.65f) * 0.18f)
+            min(1.0f, 0.68f + (clamped / 0.55f) * 0.32f)
         }
+    }
+
+    /**
+     * Computes subtle accent tint strength in [0f, 1f] for the top probable next letters in SUTIL mode.
+     * Returns 0f below 0.52 boost so only the top 2–5 probable keys receive soft luminance accenting
+     * with zero grid, zero borders, and zero visual clutter.
+     */
+    @JvmStatic
+    fun computeSubtleAccentStrength(charBoost: Float): Float {
+        val clamped = charBoost.coerceIn(0f, 1f)
+        if (clamped < 0.52f) return 0f
+        return ((clamped - 0.52f) / 0.48f).coerceIn(0f, 1f)
     }
 }
